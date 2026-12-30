@@ -183,8 +183,8 @@ jobs:
           if [[ "${IS_PRERELEASE}" == "true" ]]; then
             args+=(--prerelease)
           fi
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" --clobber
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" --repo "${GITHUB_REPOSITORY}" --clobber
           else
-            gh release create "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" "${args[@]}"
+            gh release create "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" --repo "${GITHUB_REPOSITORY}" "${args[@]}"
           fi
