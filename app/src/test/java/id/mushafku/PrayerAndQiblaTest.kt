@@ -72,8 +72,13 @@ class PrayerAndQiblaTest {
     fun compassSmoothingHandlesNorthWrapAround() {
         assertEquals(2f, HeadingMath.shortestAngleDelta(359f, 1f), 0.001f)
         assertEquals(-2f, HeadingMath.shortestAngleDelta(1f, 359f), 0.001f)
+        assertEquals(45f, HeadingMath.shortestAngleDelta(250f, 295f), 0.001f)
+        assertEquals(-45f, HeadingMath.shortestAngleDelta(340f, 295f), 0.001f)
         val smoothed = HeadingMath.smoothAngle(359f, 1f, alpha = 0.5f)
         assertEquals(0f, smoothed, 0.001f)
         assertTrue(HeadingMath.isAligned(358f, 1.0, toleranceDeg = 5f))
+        assertEquals("Barat Laut", HeadingMath.cardinalLabel(295.15))
+        assertEquals("Utara", HeadingMath.cardinalLabel(359.0))
+        assertEquals("Utara", HeadingMath.cardinalLabel(1.0))
     }
 }

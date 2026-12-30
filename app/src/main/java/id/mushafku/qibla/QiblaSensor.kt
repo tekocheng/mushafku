@@ -44,6 +44,16 @@ object HeadingMath {
 
     fun isAligned(heading: Float, qibla: Double, toleranceDeg: Float = 5f): Boolean =
         abs(shortestAngleDelta(heading, qibla.toFloat())) <= toleranceDeg
+
+    fun cardinalLabel(deg: Double): String {
+        val norm = normalizeDegrees(deg)
+        val dirs = listOf(
+            "Utara", "Timur Laut", "Timur", "Tenggara",
+            "Selatan", "Barat Daya", "Barat", "Barat Laut",
+        )
+        val idx = (((norm + 22.5) % 360.0) / 45.0).toInt()
+        return dirs[idx.coerceIn(0, dirs.lastIndex)]
+    }
 }
 
 class QiblaSensor(
