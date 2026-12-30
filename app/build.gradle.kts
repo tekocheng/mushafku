@@ -43,7 +43,7 @@ android {
     defaultConfig {
         applicationId = "id.mushafku"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
         ndk {
