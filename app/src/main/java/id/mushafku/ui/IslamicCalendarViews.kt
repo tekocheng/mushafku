@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,11 +23,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +37,7 @@ import id.mushafku.R
 import id.mushafku.data.SavedLocation
 import id.mushafku.prayer.IslamicCalendar
 import id.mushafku.prayer.PrayerSlot
+import id.mushafku.ui.theme.CardShape
 import id.mushafku.ui.theme.LocalExtraColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -46,6 +48,27 @@ private val IdLocale: Locale = Locale.forLanguageTag("id-ID")
 private val ShortDateFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", IdLocale)
 private val FullDateFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", IdLocale)
 
+private data class ImsakiyahRowData(
+    val day: Int,
+    val dateText: String,
+    val imsak: String,
+    val subuh: String,
+    val maghrib: String,
+    val dzuhur: String,
+    val ashar: String,
+    val isya: String,
+    val isToday: Boolean,
+)
+
+private data class CalendarEventRowData(
+    val title: String,
+    val subtitle: String,
+    val dateRange: String,
+    val badge: String,
+    val isToday: Boolean,
+    val isPast: Boolean,
+)
+
 @Composable
 fun ImsakiyahView(
     location: SavedLocation,
@@ -55,22 +78,41 @@ fun ImsakiyahView(
     onYearChange: (Int) -> Unit,
 ) {
     val extra = LocalExtraColors.current
+    val tableScrollState = rememberScrollState()
     val days = remember(location.lat, location.lon, location.tz, ramadhanYear, offsetMinutes) {
         IslamicCalendar.ramadhanSchedule(location, ramadhanYear, offsetMinutes)
     }
+    val rows = remember(days, today) {
+        days.map { row ->
+            val s = row.schedule
+            ImsakiyahRowData(
+                day = row.ramadhanDay,
+                dateText = row.gregorianDate.format(ShortDateFmt),
+                imsak = s.formatTime(s.imsakMillis),
+                subuh = s.formatTime(s.prayers.getValue(PrayerSlot.SUBUH)),
+                maghrib = s.formatTime(s.prayers.getValue(PrayerSlot.MAGHRIB)),
+                dzuhur = s.formatTime(s.prayers.getValue(PrayerSlot.DZUHUR)),
+                ashar = s.formatTime(s.prayers.getValue(PrayerSlot.ASHAR)),
+                isya = s.formatTime(s.prayers.getValue(PrayerSlot.ISYA)),
+                isToday = row.gregorianDate == today,
+            )
+        }
+    }
     val startDate = days.firstOrNull()?.gregorianDate
     val endDate = days.lastOrNull()?.gregorianDate
-    val statusText = when {
-        startDate == null || endDate == null -> ""
-        today.isBefore(startDate) -> {
-            val left = ChronoUnit.DAYS.between(today, startDate)
-            "Dimulai dalam ±$left hari (${startDate.format(FullDateFmt)})"
+    val statusText = remember(startDate, endDate, today, days.size) {
+        when {
+            startDate == null || endDate == null -> ""
+            today.isBefore(startDate) -> {
+                val left = ChronoUnit.DAYS.between(today, startDate)
+                "Dimulai dalam ±$left hari (${startDate.format(FullDateFmt)})"
+            }
+            !today.isAfter(endDate) -> {
+                val currentDay = ChronoUnit.DAYS.between(startDate, today) + 1
+                "Hari ke-$currentDay dari ${days.size} Ramadhan"
+            }
+            else -> "${startDate.format(ShortDateFmt)} – ${endDate.format(FullDateFmt)}"
         }
-        !today.isAfter(endDate) -> {
-            val currentDay = ChronoUnit.DAYS.between(startDate, today) + 1
-            "Hari ke-$currentDay dari ${days.size} Ramadhan"
-        }
-        else -> "${startDate.format(ShortDateFmt)} – ${endDate.format(FullDateFmt)}"
     }
 
     YearSelectorCard(
@@ -80,60 +122,59 @@ fun ImsakiyahView(
         onYearChange = onYearChange,
     )
 
-    Spacer(Modifier.height(10.dp))
-
-    Text(
-        "Geser tabel ke kiri untuk melihat Dzuhur, Ashar, dan Isya.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    if (tableScrollState.maxValue in 1 until Int.MAX_VALUE) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Geser tabel ke kiri untuk melihat Dzuhur, Ashar, dan Isya.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 
     Spacer(Modifier.height(8.dp))
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = CardShape,
     ) {
-        // Order Imsak, Subuh, and Maghrib first so fasting essentials fit on a 360dp screen without scrolling.
-        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        // Order Imsak, Subuh, and Maghrib first so fasting essentials fit on a 320-360dp screen without scrolling.
+        Column(modifier = Modifier.horizontalScroll(tableScrollState)) {
             Row(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TableCell("Hari", 38.dp, bold = true, align = TextAlign.Start)
-                TableCell("Tgl", 60.dp, bold = true, align = TextAlign.Start)
-                TableCell("Imsak", 58.dp, bold = true)
-                TableCell("Subuh", 58.dp, bold = true)
-                TableCell("Maghrib", 62.dp, bold = true)
-                TableCell("Dzuhur", 58.dp, bold = true)
-                TableCell("Ashar", 58.dp, bold = true)
-                TableCell("Isya", 58.dp, bold = true)
+                TableCell("Hr", 30.dp, bold = true, align = TextAlign.Start)
+                TableCell("Tgl", 52.dp, bold = true, align = TextAlign.Start)
+                TableCell("Imsak", 50.dp, bold = true)
+                TableCell("Subuh", 50.dp, bold = true)
+                TableCell("Maghrib", 58.dp, bold = true)
+                TableCell("Dzuhur", 52.dp, bold = true)
+                TableCell("Ashar", 50.dp, bold = true)
+                TableCell("Isya", 50.dp, bold = true)
             }
-            days.forEachIndexed { idx, row ->
-                val isToday = row.gregorianDate == today
-                val bg = if (isToday) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-                val fg = if (isToday) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                val muted = if (isToday) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                val s = row.schedule
+            rows.forEachIndexed { idx, row ->
+                val bg = if (row.isToday) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
+                val fg = if (row.isToday) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                val muted = if (row.isToday) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 Row(
                     modifier = Modifier
                         .background(bg)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TableCell(row.ramadhanDay.toString(), 38.dp, bold = isToday, color = fg, align = TextAlign.Start)
-                    TableCell(row.gregorianDate.format(ShortDateFmt), 60.dp, color = muted, align = TextAlign.Start)
-                    TableCell(s.formatTime(s.imsakMillis), 58.dp, bold = isToday, color = fg)
-                    TableCell(s.formatTime(s.prayers.getValue(PrayerSlot.SUBUH)), 58.dp, bold = isToday, color = fg)
-                    TableCell(s.formatTime(s.prayers.getValue(PrayerSlot.MAGHRIB)), 62.dp, bold = true, color = if (isToday) fg else MaterialTheme.colorScheme.primary)
-                    TableCell(s.formatTime(s.prayers.getValue(PrayerSlot.DZUHUR)), 58.dp, color = fg)
-                    TableCell(s.formatTime(s.prayers.getValue(PrayerSlot.ASHAR)), 58.dp, color = fg)
-                    TableCell(s.formatTime(s.prayers.getValue(PrayerSlot.ISYA)), 58.dp, color = fg)
+                    TableCell(row.day.toString(), 30.dp, bold = row.isToday, color = fg, align = TextAlign.Start)
+                    TableCell(row.dateText, 52.dp, color = muted, align = TextAlign.Start)
+                    TableCell(row.imsak, 50.dp, bold = row.isToday, color = fg)
+                    TableCell(row.subuh, 50.dp, bold = row.isToday, color = fg)
+                    TableCell(row.maghrib, 58.dp, bold = true, color = if (row.isToday) fg else MaterialTheme.colorScheme.primary)
+                    TableCell(row.dzuhur, 52.dp, color = fg)
+                    TableCell(row.ashar, 50.dp, color = fg)
+                    TableCell(row.isya, 50.dp, color = fg)
                 }
-                if (idx < days.lastIndex) HorizontalDivider(color = extra.divider)
+                if (idx < rows.lastIndex) HorizontalDivider(color = extra.divider)
             }
         }
     }
@@ -151,6 +192,30 @@ fun MuslimCalendarView(
     val extra = LocalExtraColors.current
     val todayHijri = remember(today) { IslamicCalendar.toHijri(today) }
     val events = remember(hijriYear) { IslamicCalendar.eventsForYear(hijriYear) }
+    val formattedEvents = remember(events, today) {
+        events.map { event ->
+            val isToday = !today.isBefore(event.startDate) && !today.isAfter(event.endDate)
+            val isPast = event.endDate.isBefore(today)
+            val daysLeft = ChronoUnit.DAYS.between(today, event.startDate)
+            val dateRange = if (event.startDate == event.endDate) {
+                event.startDate.format(FullDateFmt)
+            } else {
+                "${event.startDate.format(ShortDateFmt)} – ${event.endDate.format(FullDateFmt)}"
+            }
+            CalendarEventRowData(
+                title = event.title,
+                subtitle = "${event.hijriLabel} · ${event.note}",
+                dateRange = dateRange,
+                badge = when {
+                    isToday -> "Hari ini"
+                    isPast -> "Lewat"
+                    else -> "$daysLeft hari lagi"
+                },
+                isToday = isToday,
+                isPast = isPast,
+            )
+        }
+    }
     val nextEvent = remember(events, today, hijriYear, todayHijri?.year) {
         events.firstOrNull { !it.endDate.isBefore(today) }
             ?: if (todayHijri != null && hijriYear == todayHijri.year && hijriYear < IslamicCalendar.MAX_SUPPORTED_YEAR) {
@@ -170,15 +235,12 @@ fun MuslimCalendarView(
 
     if (nextEvent != null) {
         val daysLeft = ChronoUnit.DAYS.between(today, nextEvent.startDate)
-        val badge = when {
-            daysLeft <= 0L -> "Berlangsung hari ini"
-            else -> "$daysLeft hari lagi"
-        }
+        val badge = if (daysLeft <= 0L) "Berlangsung hari ini" else "$daysLeft hari lagi"
         Spacer(Modifier.height(10.dp))
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -204,18 +266,10 @@ fun MuslimCalendarView(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = CardShape,
     ) {
         Column {
-            events.forEachIndexed { idx, event ->
-                val isToday = !today.isBefore(event.startDate) && !today.isAfter(event.endDate)
-                val isPast = event.endDate.isBefore(today)
-                val daysLeft = ChronoUnit.DAYS.between(today, event.startDate)
-                val dateRange = if (event.startDate == event.endDate) {
-                    event.startDate.format(FullDateFmt)
-                } else {
-                    "${event.startDate.format(ShortDateFmt)} – ${event.endDate.format(FullDateFmt)}"
-                }
+            formattedEvents.forEachIndexed { idx, event ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -226,42 +280,34 @@ fun MuslimCalendarView(
                         Text(
                             event.title,
                             style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (event.isToday) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (event.isPast) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            "${event.hijriLabel} · ${event.note}",
+                            event.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            dateRange,
+                            event.dateRange,
                             style = TextStyle(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 fontFeatureSettings = "tnum",
-                                color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                color = if (event.isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             ),
                             textAlign = TextAlign.End,
                         )
                         Text(
-                            when {
-                                isToday -> "Hari ini"
-                                isPast -> "Lewat"
-                                else -> "$daysLeft hari lagi"
-                            },
+                            event.badge,
                             style = MaterialTheme.typography.labelMedium,
-                            color = when {
-                                isToday -> MaterialTheme.colorScheme.primary
-                                isPast -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = if (event.isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                if (idx < events.lastIndex) HorizontalDivider(color = extra.divider)
+                if (idx < formattedEvents.lastIndex) HorizontalDivider(color = extra.divider)
             }
         }
     }
@@ -280,7 +326,7 @@ private fun YearSelectorCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = CardShape,
     ) {
         Row(
             modifier = Modifier
@@ -329,7 +375,7 @@ private fun TableCell(
     text: String,
     width: Dp,
     bold: Boolean = false,
-    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    color: Color = MaterialTheme.colorScheme.onSurface,
     align: TextAlign = TextAlign.Center,
 ) {
     val scaledWidth = width * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -338,12 +384,14 @@ private fun TableCell(
         modifier = Modifier.width(scaledWidth),
         style = TextStyle(
             fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
             fontFeatureSettings = "tnum",
             color = color,
         ),
         textAlign = align,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 

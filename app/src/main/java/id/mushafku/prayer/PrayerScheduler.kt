@@ -79,7 +79,7 @@ object PrayerCalculator {
     const val MAX_OFFSET_MIN = 10
 
     fun calculate(location: SavedLocation, date: LocalDate, offsetMinutes: Int = 0): DailySchedule {
-        val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
+        val zoneId = location.resolveZoneId()
         val coords = Coordinates(location.lat, location.lon)
         val components = DateComponents(date.year, date.monthValue, date.dayOfMonth)
         val times = PrayerTimes(coords, components, kemenagParameters(offsetMinutes))
@@ -100,8 +100,10 @@ object PrayerCalculator {
     }
 
     fun nextPrayer(location: SavedLocation, nowMillis: Long, offsetMinutes: Int = 0): NextPrayer {
-        val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
+        val zoneId = location.resolveZoneId()
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        val yesterdayIsya = calculate(location, today.minusDays(1), offsetMinutes).prayers.getValue(PrayerSlot.ISYA)
+        if (yesterdayIsya > nowMillis) return NextPrayer(PrayerSlot.ISYA, yesterdayIsya)
         val todaySchedule = calculate(location, today, offsetMinutes)
         PrayerSlot.entries.forEach { slot ->
             val t = todaySchedule.prayers.getValue(slot)
@@ -124,6 +126,23 @@ object PrayerScheduler {
     const val EXTRA_SLOT_KEY = "slot_key"
     const val EXTRA_ALERT_MODE = "alert_mode"
     private const val IMSAK_REQUEST_CODE = 1006
+    private const val ALARM_SHOW_REQUEST_CODE = 1101
+
+    internal fun mainActivityPendingIntent(context: Context, requestCode: Int): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            requestCode,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun setExactOrFallback(am: AlarmManager, targetTime: Long, pi: PendingIntent) {
+        if (runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi) }.isFailure) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
+        }
+    }
 
     internal fun resolveScheduleKind(mode: PrayerAlertMode, canScheduleExact: Boolean): AlarmScheduleKind =
         when {
@@ -149,11 +168,12 @@ object PrayerScheduler {
         val offsetMin = store.prayerOffsetMinutes
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
-        val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
+        val zoneId = location.resolveZoneId()
         val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
         val todaySchedule = PrayerCalculator.calculate(location, today, offsetMin)
         val tomorrowSchedule = PrayerCalculator.calculate(location, today.plusDays(1), offsetMin)
         val exact = canScheduleExact(context)
+        val showIntent = mainActivityPendingIntent(context, ALARM_SHOW_REQUEST_CODE)
 
         PrayerSlot.entries.forEach { slot ->
             val mode = modes[slot] ?: PrayerAlertMode.OFF
@@ -167,27 +187,15 @@ object PrayerScheduler {
                 nowMillis = now,
             )
             when (kind) {
-                AlarmScheduleKind.NONE -> Unit
                 AlarmScheduleKind.ALARM_CLOCK -> {
-                    val showIntent = PendingIntent.getActivity(
-                        context,
-                        slot.requestCode + 100,
-                        Intent(context, MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        },
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
                     // setAlarmClock still needs SCHEDULE_EXACT_ALARM on API 33+; fall back if denied or revoked.
                     if (runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(targetTime, showIntent), pi) }.isFailure) {
                         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
                     }
                 }
-                AlarmScheduleKind.EXACT -> {
-                    if (runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi) }.isFailure) {
-                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
-                    }
-                }
+                AlarmScheduleKind.EXACT -> setExactOrFallback(am, targetTime, pi)
                 AlarmScheduleKind.INEXACT -> am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
+                AlarmScheduleKind.NONE -> Unit
             }
         }
 
@@ -199,11 +207,8 @@ object PrayerScheduler {
                 tomorrowTime = tomorrowSchedule.imsakMillis,
                 nowMillis = now,
             )
-            val imsakKind = resolveScheduleKind(PrayerAlertMode.SILENT, exact)
-            if (imsakKind == AlarmScheduleKind.EXACT) {
-                if (runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi) }.isFailure) {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
-                }
+            if (exact) {
+                setExactOrFallback(am, targetTime, imsakPi)
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
             }

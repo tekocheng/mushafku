@@ -83,8 +83,9 @@ jobs:
           echo "tag=v${version_name}" >> "${GITHUB_OUTPUT}"
           echo "is_prerelease=${is_prerelease}" >> "${GITHUB_OUTPUT}"
 
-      - name: Decode release keystore (optional)
+      - name: Decode release keystore
         id: sign
+        if: env.BUILD_MODE == 'release-signed'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -97,7 +98,7 @@ jobs:
           if [[ -n "${cleaned_b64}" && "${cleaned_b64}" != "REPLACE_ME" && -n "${KEYSTORE_PASSWORD:-}" && "${KEYSTORE_PASSWORD}" != "REPLACE_ME" && -n "${KEY_ALIAS:-}" && "${KEY_ALIAS}" != "REPLACE_ME" && -n "${KEY_PASSWORD:-}" && "${KEY_PASSWORD}" != "REPLACE_ME" ]]; then
             printf '%s' "${cleaned_b64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
             if [[ -s "${RUNNER_TEMP}/release.jks" ]]; then
-              if ! keytool_out="$(keytool -list -v -keystore "${RUNNER_TEMP}/release.jks" -storepass "${KEYSTORE_PASSWORD}" -alias "${KEY_ALIAS}" 2>&1)"; then
+              if ! keytool_out="$(keytool -list -v -keystore "${RUNNER_TEMP}/release.jks" -storepass:env KEYSTORE_PASSWORD -alias "${KEY_ALIAS}" 2>&1)"; then
                 echo "::error::Failed to verify release keystore credentials/alias."
                 rm -f "${RUNNER_TEMP}/release.jks"
                 exit 1
@@ -109,28 +110,37 @@ jobs:
               rm -f "${RUNNER_TEMP}/release.jks"
             fi
           fi
-          if [[ "${BUILD_MODE}" == "release-signed" && -z "${keystore_file}" ]]; then
+          if [[ -z "${keystore_file}" ]]; then
             echo "::error::release-signed requires all 4 ANDROID_KEYSTORE_* / KEY_* GitHub Secrets."
             exit 1
           fi
           echo "keystore_file=${keystore_file}" >> "${GITHUB_OUTPUT}"
 
-      - name: Run unit tests & build APK
+      - name: Run unit tests & build APK (signed release)
+        if: env.BUILD_MODE == 'release-signed'
         env:
           APP_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
           KEYSTORE_FILE: ${{ steps.sign.outputs.keystore_file }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle --no-daemon --console=plain testDebugUnitTest assembleRelease
+
+      - name: Run unit tests & build APK (unsigned/debug)
+        if: env.BUILD_MODE != 'release-signed'
+        env:
+          APP_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
         run: |
           set -euo pipefail
           if [[ "${BUILD_MODE}" == "debug" ]]; then
             gradle --no-daemon --console=plain testDebugUnitTest assembleDebug
-          elif [[ "${BUILD_MODE}" == "release-signed" ]]; then
-            gradle --no-daemon --console=plain testDebugUnitTest assembleRelease
           else
             gradle --no-daemon --console=plain testDebugUnitTest assembleRelease -PallowDebugSigning=true
           fi
+
+      - name: Remove temporary release keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks"
 
       - name: Run Android Lint
         run: gradle --no-daemon --console=plain lintDebug
@@ -151,17 +161,24 @@ jobs:
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
         run: |
           set -euo pipefail
-          src_apk="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [[ ${#apks[@]} -eq 0 ]]; then
+            echo "::error::No release APK found."
+            exit 1
+          fi
+          src_apk="${apks[0]}"
           out_dir="${RUNNER_TEMP}/release-out"
           mkdir -p "${out_dir}"
           apk_name="Mushafku-v${VERSION_NAME}.apk"
           cp "${src_apk}" "${out_dir}/${apk_name}"
-          (cd "${out_dir}" && sha256sum "${apk_name}" > SHA256SUMS.txt)
+          (cd "${out_dir}" && sha256sum "${apk_name}" > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           cat "${out_dir}/SHA256SUMS.txt"
           echo "out_dir=${out_dir}" >> "${GITHUB_OUTPUT}"
           echo "apk_name=${apk_name}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload APK artifact
+        if: env.BUILD_MODE != 'release-signed' || inputs.publish_release != true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mushafku-${{ env.BUILD_MODE }}-apk
@@ -203,11 +220,20 @@ jobs:
           PKG_DIR: ${{ runner.temp }}/release-pkg
         run: |
           set -euo pipefail
+          (cd "${PKG_DIR}" && sha256sum -c SHA256SUMS.txt)
           args=(--target "${GITHUB_SHA}" --title "Mushafku ${TAG}" --generate-notes)
           if [[ "${IS_PRERELEASE}" == "true" ]]; then
             args+=(--prerelease)
           fi
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+          if existing_sha="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json targetCommitish -q .targetCommitish 2>/dev/null)"; then
+            if [[ "${IS_PRERELEASE}" != "true" ]]; then
+              echo "::error::Stable release ${TAG} already exists; refusing to overwrite."
+              exit 1
+            fi
+            if [[ -n "${existing_sha}" && "${existing_sha}" != "${GITHUB_SHA}" ]]; then
+              echo "::error::Existing CI release ${TAG} points to ${existing_sha}, not ${GITHUB_SHA}."
+              exit 1
+            fi
             gh release upload "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" --repo "${GITHUB_REPOSITORY}" --clobber
           else
             gh release create "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" --repo "${GITHUB_REPOSITORY}" "${args[@]}"

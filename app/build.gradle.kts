@@ -46,9 +46,6 @@ android {
         targetSdk = 37
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     androidResources {
@@ -59,17 +56,17 @@ android {
     val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
     val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
     val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-    val hasReleaseSigning = releaseKeystorePath != null &&
+    val releaseKeystoreFile = releaseKeystorePath?.let(::file)?.takeIf { it.isFile }
+    val hasReleaseSigning = releaseKeystoreFile != null &&
         releaseKeystorePassword != null &&
         releaseKeyAlias != null &&
-        releaseKeyPassword != null &&
-        file(releaseKeystorePath).isFile
+        releaseKeyPassword != null
     val allowDebugSigningForRelease = (findProperty("allowDebugSigning") as? String)?.toBoolean() == true
 
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(releaseKeystorePath!!)
+                storeFile = releaseKeystoreFile
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -79,6 +76,9 @@ android {
 
     buildTypes {
         release {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -86,8 +86,8 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = when {
-                hasReleaseSigning -> signingConfigs.getByName("release")
                 allowDebugSigningForRelease -> signingConfigs.getByName("debug")
+                hasReleaseSigning -> signingConfigs.getByName("release")
                 else -> null
             }
         }

@@ -38,16 +38,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.mushafku.R
 import id.mushafku.data.SavedLocation
 import id.mushafku.prayer.PrayerCalculator
@@ -55,10 +53,13 @@ import id.mushafku.qibla.CompassAccuracy
 import id.mushafku.qibla.CompassState
 import id.mushafku.qibla.HeadingMath
 import id.mushafku.qibla.QiblaSensor
+import id.mushafku.ui.theme.CardShape
 import id.mushafku.ui.theme.LocalExtraColors
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val IdQiblaLocale: Locale = Locale.forLanguageTag("id-ID")
 
 @Composable
 fun QiblaScreen(
@@ -66,7 +67,6 @@ fun QiblaScreen(
     isActive: Boolean = true,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val extra = LocalExtraColors.current
 
@@ -75,20 +75,12 @@ fun QiblaScreen(
     }
     val qiblaCardinal = remember(qiblaDeg) { HeadingMath.cardinalLabel(qiblaDeg) }
     var compass by remember { mutableStateOf(CompassState()) }
-    var isResumed by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-    }
+    var isResumed by remember { mutableStateOf(true) }
+    val arrowPath = remember { Path() }
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> isResumed = true
-                Lifecycle.Event.ON_PAUSE -> isResumed = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleResumeEffect(Unit) {
+        isResumed = true
+        onPauseOrDispose { isResumed = false }
     }
 
     DisposableEffect(context, location.lat, location.lon, isActive, isResumed) {
@@ -102,41 +94,50 @@ fun QiblaScreen(
 
     val heading = compass.headingDegrees
     val delta = heading?.let { HeadingMath.shortestAngleDelta(it, qiblaDeg.toFloat()) }
-    val aligned = heading != null && HeadingMath.isAligned(heading, qiblaDeg)
     val turnAbs = delta?.let { abs(it).roundToInt() }
+    val isInitializing = heading == null && compass.accuracy == CompassAccuracy.INITIALIZING
+    val isUnavailable = heading == null && !isInitializing
 
-    var wasAligned by remember { mutableStateOf(false) }
-    LaunchedEffect(aligned) {
-        if (aligned && !wasAligned) {
+    var aligned by remember { mutableStateOf(false) }
+    LaunchedEffect(heading, qiblaDeg) {
+        val nextAligned = if (heading == null) {
+            false
+        } else {
+            val threshold = if (aligned) 7f else 4f
+            HeadingMath.isAligned(heading, qiblaDeg, toleranceDeg = threshold)
+        }
+        if (nextAligned && !aligned) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
-        wasAligned = aligned
+        aligned = nextAligned
     }
 
     val guidanceBg = when {
         aligned -> MaterialTheme.colorScheme.primaryContainer
-        heading == null -> extra.warningContainer
+        isUnavailable -> extra.warningContainer
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val guidanceFg = when {
         aligned -> MaterialTheme.colorScheme.onPrimaryContainer
-        heading == null -> extra.onWarningContainer
+        isUnavailable -> extra.onWarningContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
     val guidanceSub = when {
         aligned -> MaterialTheme.colorScheme.onPrimaryContainer
-        heading == null -> extra.onWarningContainer
+        isUnavailable -> extra.onWarningContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val headline = when {
-        delta == null -> "Kompas tidak tersedia"
+        isInitializing -> "Menyiapkan kompas..."
+        isUnavailable -> "Kompas tidak tersedia"
         aligned -> "Lurus ke kiblat"
-        delta < 0f -> "Putar ke kiri"
+        delta != null && delta < 0f -> "Putar ke kiri"
         else -> "Putar ke kanan"
     }
     val subline = when {
-        delta == null -> String.format(Locale.ROOT, "Hadap %.0f° (%s) dari arah Utara.", qiblaDeg, qiblaCardinal)
+        isInitializing -> String.format(IdQiblaLocale, "Arah kiblat %.0f° (%s) dari arah Utara.", qiblaDeg, qiblaCardinal)
+        isUnavailable -> String.format(IdQiblaLocale, "Hadap %.0f° (%s) dari arah Utara.", qiblaDeg, qiblaCardinal)
         aligned -> "HP sudah mengarah ke Ka'bah."
         else -> "Putar perlahan sampai panah lurus ke atas."
     }
@@ -163,11 +164,10 @@ fun QiblaScreen(
             )
         }
 
-        // Primary instruction banner built for immediate reading without decoding a dial.
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics {
+                .clearAndSetSemantics {
                     contentDescription = if (turnAbs != null && !aligned) {
                         "$headline $turnAbs derajat"
                     } else {
@@ -175,7 +175,7 @@ fun QiblaScreen(
                     }
                 },
             color = guidanceBg,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
@@ -193,7 +193,7 @@ fun QiblaScreen(
                             tint = guidanceFg,
                             modifier = Modifier.size(24.dp),
                         )
-                        heading == null -> Icon(
+                        isUnavailable -> Icon(
                             painterResource(R.drawable.ic_warning),
                             contentDescription = null,
                             tint = guidanceFg,
@@ -232,11 +232,10 @@ fun QiblaScreen(
             }
         }
 
-        // Minimal digital direction indicator: single arrow (straight up = aligned) + center bar.
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Column(
                 modifier = Modifier
@@ -256,7 +255,6 @@ fun QiblaScreen(
                             style = Stroke(width = if (aligned) 2.5.dp.toPx() else 1.5.dp.toPx()),
                         )
 
-                        // Fixed top target tick marking "straight ahead".
                         drawLine(
                             color = primaryColor,
                             start = Offset(c.x, c.y - r - 3.dp.toPx()),
@@ -265,24 +263,24 @@ fun QiblaScreen(
                             cap = StrokeCap.Round,
                         )
 
-                        val arrowAngle = delta ?: 0f
-                        rotate(degrees = arrowAngle, pivot = c) {
-                            val shaftBottom = c.y + r * 0.42f
-                            val tipY = c.y - r * 0.58f
-                            drawLine(
-                                color = activeArrowColor,
-                                start = Offset(c.x, shaftBottom),
-                                end = Offset(c.x, tipY + 12.dp.toPx()),
-                                strokeWidth = 6.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            val head = Path().apply {
-                                moveTo(c.x, tipY)
-                                lineTo(c.x - 20.dp.toPx(), tipY + 30.dp.toPx())
-                                lineTo(c.x + 20.dp.toPx(), tipY + 30.dp.toPx())
-                                close()
+                        if (delta != null) {
+                            rotate(degrees = delta, pivot = c) {
+                                val shaftBottom = c.y + r * 0.42f
+                                val tipY = c.y - r * 0.58f
+                                drawLine(
+                                    color = activeArrowColor,
+                                    start = Offset(c.x, shaftBottom),
+                                    end = Offset(c.x, tipY + 12.dp.toPx()),
+                                    strokeWidth = 6.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                                arrowPath.reset()
+                                arrowPath.moveTo(c.x, tipY)
+                                arrowPath.lineTo(c.x - 20.dp.toPx(), tipY + 30.dp.toPx())
+                                arrowPath.lineTo(c.x + 20.dp.toPx(), tipY + 30.dp.toPx())
+                                arrowPath.close()
+                                drawPath(arrowPath, color = activeArrowColor)
                             }
-                            drawPath(head, color = activeArrowColor)
                         }
                     }
                 }
@@ -353,7 +351,6 @@ fun QiblaScreen(
             }
         }
 
-        // Digital readouts side by side.
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -361,13 +358,17 @@ fun QiblaScreen(
             ReadoutCard(
                 modifier = Modifier.weight(1f),
                 label = "Arah HP",
-                value = if (heading != null) "${heading.roundToInt()}°" else "—",
-                caption = if (heading != null) HeadingMath.cardinalLabel(heading.toDouble()) else "Sensor tidak ada",
+                value = if (heading != null) "${heading.roundToInt()}°" else "-",
+                caption = when {
+                    heading != null -> HeadingMath.cardinalLabel(heading.toDouble())
+                    isInitializing -> "Membaca sensor..."
+                    else -> "Sensor tidak ada"
+                },
             )
             ReadoutCard(
                 modifier = Modifier.weight(1f),
                 label = "Arah Kiblat",
-                value = String.format(Locale.ROOT, "%.0f°", qiblaDeg),
+                value = String.format(IdQiblaLocale, "%.0f°", qiblaDeg),
                 caption = qiblaCardinal,
             )
         }
@@ -376,7 +377,7 @@ fun QiblaScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = if (showWarning) extra.warningContainer else MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -397,7 +398,7 @@ fun QiblaScreen(
                         color = if (showWarning) extra.onWarningContainer else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        String.format(Locale.ROOT, "Koreksi magnet wilayah: %+.1f°", compass.declinationDegrees),
+                        String.format(IdQiblaLocale, "Koreksi magnet wilayah: %+.1f°", compass.declinationDegrees),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (showWarning) extra.onWarningContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -425,7 +426,7 @@ private fun ReadoutCard(
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
+        shape = CardShape,
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

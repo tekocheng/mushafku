@@ -1,14 +1,8 @@
 package id.mushafku.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,7 +29,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +39,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,9 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.mushafku.R
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.CityPreset
@@ -73,11 +66,11 @@ import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
+import id.mushafku.ui.theme.CardShape
 import id.mushafku.ui.theme.LocalExtraColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.ZoneId
 
 private const val TOTAL_STEPS = 4
 
@@ -106,16 +99,17 @@ fun SetupWizardScreen(
     onSelectQari: (String) -> Unit,
     onPlayTestQuran: (SurahSummary) -> Unit,
     onDownloadTestQuran: (SurahSummary) -> Unit,
+    onCancelTestQuranDownload: (SurahSummary) -> Unit = {},
     onFinish: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
-    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var step by remember { mutableIntStateOf(0) }
-    var showCityDialog by remember { mutableStateOf(false) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var showCityDialog by rememberSaveable { mutableStateOf(false) }
     var gpsLoading by remember { mutableStateOf(false) }
+    var pendingEnableAllAlarms by remember { mutableStateOf(false) }
 
     BackHandler(enabled = step > 0) {
         if (step == TOTAL_STEPS - 1) AdzanService.stop(context)
@@ -126,16 +120,11 @@ fun SetupWizardScreen(
     var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
     var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
 
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                notifGranted = hasNotificationPermission(context)
-                exactAllowed = PrayerScheduler.canScheduleExact(context)
-                batteryAllowed = isIgnoringBatteryOptimizations(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleResumeEffect(context) {
+        notifGranted = hasNotificationPermission(context)
+        exactAllowed = PrayerScheduler.canScheduleExact(context)
+        batteryAllowed = isIgnoringBatteryOptimizations(context)
+        onPauseOrDispose { }
     }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -153,8 +142,12 @@ fun SetupWizardScreen(
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        val shouldEnableAll = pendingEnableAllAlarms
+        pendingEnableAllAlarms = false
         notifGranted = granted
-        if (!granted) {
+        if (granted) {
+            if (shouldEnableAll) onSetAllAlarms(true)
+        } else {
             onMessage("Izin notifikasi belum aktif. Aktifkan kapan saja di Setelan.")
         }
     }
@@ -241,9 +234,11 @@ fun SetupWizardScreen(
                     onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
                     onToggleAllAlarms = { checked ->
                         if (checked && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pendingEnableAllAlarms = true
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onSetAllAlarms(checked)
                         }
-                        onSetAllAlarms(checked)
                     },
                 )
 
@@ -290,6 +285,8 @@ fun SetupWizardScreen(
                         onSelectQari = onSelectQari,
                         onPlayTestQuran = onPlayTestQuran,
                         onDownloadTestQuran = onDownloadTestQuran,
+                        onCancelTestQuranDownload = onCancelTestQuranDownload,
+                        onMessage = onMessage,
                     )
                 }
             }
@@ -391,10 +388,8 @@ private fun WizardLocationStep(
     onOpenCityPicker: () -> Unit,
 ) {
     val extra = LocalExtraColors.current
-    val zoneId = remember(location.tz) {
-        runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
-    }
-    val today = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zoneId).toLocalDate()
+    val zoneId = remember(location.tz) { location.resolveZoneId() }
+    val today = remember(zoneId) { Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zoneId).toLocalDate() }
     val schedule = remember(location.lat, location.lon, location.tz, today) {
         PrayerCalculator.calculate(location, today)
     }
@@ -409,7 +404,7 @@ private fun WizardLocationStep(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
+        shape = CardShape,
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -431,6 +426,7 @@ private fun WizardLocationStep(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    enabled = !gpsLoading,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     onClick = onUseGps,
                 ) {
@@ -475,6 +471,72 @@ private fun WizardLocationStep(
 }
 
 @Composable
+internal fun PermissionsChecklist() {
+    val context = LocalContext.current
+    var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
+    var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+
+    LifecycleResumeEffect(context) {
+        notifGranted = hasNotificationPermission(context)
+        exactAllowed = PrayerScheduler.canScheduleExact(context)
+        batteryAllowed = isIgnoringBatteryOptimizations(context)
+        onPauseOrDispose { }
+    }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { notifGranted = it }
+
+    PermissionsChecklist(
+        notifGranted = notifGranted,
+        exactAllowed = exactAllowed,
+        batteryAllowed = batteryAllowed,
+        onRequestNotif = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        },
+        onOpenExactSettings = { openExactAlarmSettings(context) },
+        onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
+    )
+}
+
+@Composable
+internal fun PermissionsChecklist(
+    notifGranted: Boolean,
+    exactAllowed: Boolean,
+    batteryAllowed: Boolean,
+    onRequestNotif: () -> Unit,
+    onOpenExactSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+) {
+    PermissionCard(
+        title = "Izin Notifikasi",
+        description = if (notifGranted) "" else "Wajib di Android 13+ agar pengingat sholat dan tombol Hentikan tampil.",
+        granted = notifGranted,
+        actionLabel = "Izinkan Notifikasi",
+        onAction = onRequestNotif,
+    )
+
+    PermissionCard(
+        title = "Alarm Presisi",
+        description = if (exactAllowed) "" else "Wajib di Android 12+ agar waktu adzan tidak bergeser saat layar mati.",
+        granted = exactAllowed,
+        actionLabel = "Buka Setelan Alarm",
+        onAction = onOpenExactSettings,
+    )
+
+    PermissionCard(
+        title = "Baterai Latar Belakang",
+        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan aplikasi berjalan di latar belakang agar sistem tidak menghentikan adzan dan audio.",
+        granted = batteryAllowed,
+        actionLabel = "Izinkan Baterai Tanpa Batas",
+        onAction = onOpenBatterySettings,
+    )
+}
+
+@Composable
 private fun WizardPermissionsStep(
     notifGranted: Boolean,
     exactAllowed: Boolean,
@@ -493,53 +555,26 @@ private fun WizardPermissionsStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    PermissionCard(
-        title = "Izin Notifikasi",
-        description = if (notifGranted) "Aktif" else "Wajib di Android 13+ agar pengingat sholat dan tombol Hentikan tampil.",
-        granted = notifGranted,
-        actionLabel = "Izinkan Notifikasi",
-        onAction = onRequestNotif,
-    )
-
-    PermissionCard(
-        title = "Alarm Presisi",
-        description = if (exactAllowed) "Aktif" else "Wajib di Android 12+ agar waktu adzan tidak bergeser saat layar mati.",
-        granted = exactAllowed,
-        actionLabel = "Buka Setelan Alarm",
-        onAction = onOpenExactSettings,
-    )
-
-    PermissionCard(
-        title = "Baterai Latar Belakang",
-        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan aplikasi berjalan di latar belakang agar sistem tidak menghentikan adzan dan audio.",
-        granted = batteryAllowed,
-        actionLabel = "Izinkan Baterai Tanpa Batas",
-        onAction = onOpenBatterySettings,
+    PermissionsChecklist(
+        notifGranted = notifGranted,
+        exactAllowed = exactAllowed,
+        batteryAllowed = batteryAllowed,
+        onRequestNotif = onRequestNotif,
+        onOpenExactSettings = onOpenExactSettings,
+        onOpenBatterySettings = onOpenBatterySettings,
     )
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
+        shape = CardShape,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Aktifkan alarm 5 waktu sholat", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "Bisa diatur per waktu (Mati / Notif saja / Adzan) di tab Sholat.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Switch(checked = allAlarmsEnabled, onCheckedChange = onToggleAllAlarms)
-        }
+        DisplayToggleRow(
+            title = "Aktifkan alarm 5 waktu sholat",
+            subtitle = "Bisa diatur per waktu (Mati / Notif saja / Adzan) di tab Sholat.",
+            checked = allAlarmsEnabled,
+            onCheckedChange = onToggleAllAlarms,
+        )
     }
     if (allAlarmsEnabled && !exactAllowed) {
         Text(
@@ -562,7 +597,7 @@ fun PermissionCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = if (granted) MaterialTheme.colorScheme.surfaceContainer else extra.warningContainer,
-        shape = MaterialTheme.shapes.large,
+        shape = CardShape,
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -579,11 +614,13 @@ fun PermissionCard(
                     color = if (granted) MaterialTheme.colorScheme.onSurface else extra.onWarningContainer,
                 )
             }
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else extra.onWarningContainer,
-            )
+            if (description.isNotEmpty()) {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else extra.onWarningContainer,
+                )
+            }
             if (!granted) {
                 OutlinedButton(
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -599,7 +636,7 @@ fun PermissionCard(
 
 /**
  * Shared test controls for adzan (regular + Fajr) and Al-Fatihah murottal.
- * Used in both Setup Wizard step 4 and Saved/Settings.
+ * Used in both Setup Wizard step 4 and Settings.
  */
 @Composable
 fun AudioTestSection(
@@ -614,6 +651,8 @@ fun AudioTestSection(
     onSelectQari: (String) -> Unit,
     onPlayTestQuran: (SurahSummary) -> Unit,
     onDownloadTestQuran: (SurahSummary) -> Unit,
+    onCancelTestQuranDownload: (SurahSummary) -> Unit = {},
+    onMessage: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
@@ -621,7 +660,16 @@ fun AudioTestSection(
     val fajrMuazin = MuazinCatalog.fajrById(selectedFajrMuazinId)
     val adzanRunning by AdzanService.isRunning.collectAsState()
     val adzanLabel by AdzanService.activeLabel.collectAsState()
+    val currentAdzanLabel by rememberUpdatedState(adzanLabel)
     var showQariDialog by remember { mutableStateOf(false) }
+
+    DisposableEffect(context) {
+        onDispose {
+            if (currentAdzanLabel?.startsWith("Uji ") == true) {
+                AdzanService.stop(context)
+            }
+        }
+    }
 
     val mediaId = "$selectedQariId:1"
     val isQuranPlaying = playback.mediaId == mediaId && playback.isPlaying
@@ -635,7 +683,7 @@ fun AudioTestSection(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
+        shape = CardShape,
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -673,7 +721,11 @@ fun AudioTestSection(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        onClick = { AdzanService.startTest(context, PrayerSlot.DZUHUR) },
+                        onClick = {
+                            if (!AdzanService.startTest(context, PrayerSlot.DZUHUR)) {
+                                onMessage("Gagal memulai uji adzan. Periksa izin notifikasi.")
+                            }
+                        },
                     ) {
                         Text("Dzuhur–Isya")
                     }
@@ -681,7 +733,11 @@ fun AudioTestSection(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        onClick = { AdzanService.startTest(context, PrayerSlot.SUBUH) },
+                        onClick = {
+                            if (!AdzanService.startTest(context, PrayerSlot.SUBUH)) {
+                                onMessage("Gagal memulai uji adzan Subuh. Periksa izin notifikasi.")
+                            }
+                        },
                     ) {
                         Text("Adzan Subuh")
                     }
@@ -690,6 +746,11 @@ fun AudioTestSection(
 
             HorizontalDivider(color = extra.divider)
 
+            val audioStateLabel = when {
+                downloadProgress != null -> "Mengunduh..."
+                isDownloaded -> "Siap offline"
+                else -> "Streaming online"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -698,7 +759,7 @@ fun AudioTestSection(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Audio Al-Qur'an (Al-Fatihah)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${QariCatalog.byId(selectedQariId).name} · ${if (isDownloaded) "Siap offline" else "Streaming online"}",
+                        "${QariCatalog.byId(selectedQariId).name} · $audioStateLabel",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -708,16 +769,28 @@ fun AudioTestSection(
                 }
             }
             if (downloadProgress != null) {
-                LinearProgressIndicator(
-                    progress = { downloadProgress },
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    "Mengunduh Al-Fatihah (${(downloadProgress * 100).toInt()}%)...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (downloadProgress < 0f) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "Mengunduh Al-Fatihah...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { downloadProgress },
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "Mengunduh Al-Fatihah (${(downloadProgress * 100).toInt()}%)...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -737,7 +810,22 @@ fun AudioTestSection(
                     Spacer(Modifier.width(6.dp))
                     Text(if (isQuranPlaying) "Jeda" else "Putar")
                 }
-                if (!isDownloaded && downloadProgress == null) {
+                if (downloadProgress != null) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        enabled = alFatihah != null,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        onClick = { alFatihah?.let(onCancelTestQuranDownload) },
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_close),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Batal")
+                    }
+                } else if (!isDownloaded) {
                     OutlinedButton(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         enabled = alFatihah != null,
@@ -767,19 +855,4 @@ fun AudioTestSection(
             onDismiss = { showQariDialog = false },
         )
     }
-}
-
-fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    val pm = context.getSystemService(PowerManager::class.java) ?: return true
-    return pm.isIgnoringBatteryOptimizations(context.packageName)
-}
-
-@SuppressLint("BatteryLife")
-fun openBatteryOptimizationSettings(context: Context) {
-    val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-        data = "package:${context.packageName}".toUri()
-    }
-    val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-    runCatching { context.startActivity(direct) }
-        .onFailure { runCatching { context.startActivity(fallback) } }
 }

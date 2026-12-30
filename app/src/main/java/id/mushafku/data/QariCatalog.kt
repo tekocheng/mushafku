@@ -29,8 +29,12 @@ object QariCatalog {
      * https://cdn.equran.id/audio-full/{slug}/{SSS}.mp3 -> .../audio-partial/{slug}/{SSS}{AAA}.mp3
      */
     fun ayahAudioUrl(audioFullUrl: String, surahNumber: Int, ayatNumber: Int): String? {
-        if (!audioFullUrl.startsWith("https://") || !audioFullUrl.contains("/audio-full/")) return null
-        val base = audioFullUrl.substringBeforeLast('/').replace("/audio-full/", "/audio-partial/")
+        if (surahNumber !in 1..114 || ayatNumber < 1) return null
+        if (!audioFullUrl.startsWith("https://")) return null
+        val dir = audioFullUrl.substringBeforeLast('/')
+        val segmentIdx = dir.lastIndexOf("/audio-full/")
+        if (segmentIdx < 0) return null
+        val base = dir.substring(0, segmentIdx) + "/audio-partial/" + dir.substring(segmentIdx + "/audio-full/".length)
         val file = String.format(Locale.ROOT, "%03d%03d.mp3", surahNumber, ayatNumber)
         return "$base/$file"
     }

@@ -31,11 +31,13 @@ data class IslamicEvent(
 /**
  * Offline Hijri calendar, Ramadhan Imsakiyah, and Islamic observance calculator backed by
  * Android's built-in Umm al-Qura HijrahDate (API 26+).
+ * Dates roll over at civil midnight rather than Maghrib and may differ by ±1 day from Kemenag RI sidang isbat.
  */
 object IslamicCalendar {
     const val MIN_SUPPORTED_YEAR = 1400
     const val MAX_SUPPORTED_YEAR = 1500
     const val RAMADHAN_MONTH = 9
+    private val MAX_SUPPORTED_DATE: LocalDate = LocalDate.from(HijrahDate.of(MAX_SUPPORTED_YEAR, 12, 29))
 
     private val MONTH_NAMES = listOf(
         "Muharram",
@@ -52,7 +54,7 @@ object IslamicCalendar {
         "Dzulhijjah",
     )
 
-    fun monthName(month: Int): String = MONTH_NAMES.getOrElse(month - 1) { "—" }
+    fun monthName(month: Int): String = MONTH_NAMES.getOrElse(month - 1) { "-" }
 
     fun toHijri(date: LocalDate): HijriDateParts? =
         runCatching {
@@ -75,7 +77,7 @@ object IslamicCalendar {
      * Returns the current Ramadhan year during months 1..9, or the upcoming Ramadhan year during months 10..12.
      */
     fun ramadhanYearFor(today: LocalDate): Int {
-        val h = toHijri(today) ?: return MIN_SUPPORTED_YEAR
+        val h = toHijri(today) ?: return if (today.isAfter(MAX_SUPPORTED_DATE)) MAX_SUPPORTED_YEAR else MIN_SUPPORTED_YEAR
         val year = if (h.month <= RAMADHAN_MONTH) h.year else h.year + 1
         return year.coerceIn(MIN_SUPPORTED_YEAR, MAX_SUPPORTED_YEAR)
     }
@@ -117,13 +119,14 @@ object IslamicCalendar {
         EventSpec(10, 1, 1, "1 Syawal", "Hari Raya Idul Fitri", "Sholat Id dan hari kemenangan"),
         EventSpec(12, 9, 1, "9 Dzulhijjah", "Hari Arafah", "Anjuran puasa Arafah"),
         EventSpec(12, 10, 1, "10 Dzulhijjah", "Hari Raya Idul Adha", "Sholat Id dan ibadah kurban"),
-        EventSpec(12, 11, 3, "11–13 Dzulhijjah", "Hari Tasyrik", "Hari makan dan minum, tidak berpuasa"),
+        EventSpec(12, 11, 3, "11-13 Dzulhijjah", "Hari Tasyrik", "Hari makan dan minum, tidak berpuasa"),
     )
 
     fun eventsForYear(hYear: Int): List<IslamicEvent> {
         if (hYear !in MIN_SUPPORTED_YEAR..MAX_SUPPORTED_YEAR) return emptyList()
         return EVENT_SPECS.mapNotNull { spec ->
-            val start = toGregorian(hYear, spec.month, spec.day) ?: return@mapNotNull null
+            val start = runCatching { LocalDate.from(HijrahDate.of(hYear, spec.month, spec.day)) }.getOrNull()
+                ?: return@mapNotNull null
             val end = start.plusDays((spec.spanDays - 1).toLong())
             IslamicEvent(
                 hijriLabel = spec.hijriLabel,

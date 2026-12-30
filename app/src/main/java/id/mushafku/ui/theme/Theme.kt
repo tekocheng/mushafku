@@ -16,7 +16,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -48,18 +48,26 @@ private val DarkExtra = ExtraColors(
 )
 
 val LocalExtraColors = staticCompositionLocalOf { LightExtra }
+val CardShape = RoundedCornerShape(16.dp)
 
 private val LightScheme = lightColorScheme(
     primary = Color(0xFF1F5E4B),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE2EFEA),
     onPrimaryContainer = Color(0xFF123C2F),
+    secondary = Color(0xFF476359),
+    onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFD6E7E0),
     onSecondaryContainer = Color(0xFF0F3529),
+    tertiary = Color(0xFF7A4E00),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFBF0D9),
+    onTertiaryContainer = Color(0xFF4A2E00),
     background = Color(0xFFF4F2EC),
     onBackground = Color(0xFF1C1F1D),
     surface = Color(0xFFF4F2EC),
     onSurface = Color(0xFF1C1F1D),
+    surfaceTint = Color(0xFF1F5E4B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFEFEDE6),
     surfaceContainer = Color(0xFFFFFFFF),
@@ -71,6 +79,12 @@ private val LightScheme = lightColorScheme(
     outlineVariant = Color(0xFFDEDAD0),
     error = Color(0xFF9E2A2B),
     onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFBE4E4),
+    onErrorContainer = Color(0xFF5E1213),
+    inverseSurface = Color(0xFF262B28),
+    inverseOnSurface = Color(0xFFECEFEA),
+    inversePrimary = Color(0xFF76C1A6),
+    scrim = Color(0xFF000000),
 )
 
 private val DarkScheme = darkColorScheme(
@@ -78,12 +92,19 @@ private val DarkScheme = darkColorScheme(
     onPrimary = Color(0xFF0E2D23),
     primaryContainer = Color(0xFF1B3B30),
     onPrimaryContainer = Color(0xFFCDEBE0),
+    secondary = Color(0xFFB3CCC1),
+    onSecondary = Color(0xFF1B362C),
     secondaryContainer = Color(0xFF1E4034),
     onSecondaryContainer = Color(0xFFCDEBE0),
+    tertiary = Color(0xFFF0C674),
+    onTertiary = Color(0xFF3E2600),
+    tertiaryContainer = Color(0xFF332710),
+    onTertiaryContainer = Color(0xFFF7DEA8),
     background = Color(0xFF121513),
     onBackground = Color(0xFFECEFEA),
     surface = Color(0xFF121513),
     onSurface = Color(0xFFECEFEA),
+    surfaceTint = Color(0xFF76C1A6),
     surfaceContainerLowest = Color(0xFF0E110F),
     surfaceContainerLow = Color(0xFF181C19),
     surfaceContainer = Color(0xFF1E2320),
@@ -95,6 +116,12 @@ private val DarkScheme = darkColorScheme(
     outlineVariant = Color(0xFF2C342E),
     error = Color(0xFFF0908E),
     onError = Color(0xFF3D0B0C),
+    errorContainer = Color(0xFF4A1819),
+    onErrorContainer = Color(0xFFFADADA),
+    inverseSurface = Color(0xFFE6E9E4),
+    inverseOnSurface = Color(0xFF1C1F1D),
+    inversePrimary = Color(0xFF1F5E4B),
+    scrim = Color(0xFF000000),
 )
 
 val AmiriFontFamily = FontFamily(Font(R.font.amiri_regular, FontWeight.Normal))
@@ -105,6 +132,7 @@ private val MushafkuTypography = Typography(
     bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
@@ -135,8 +163,8 @@ fun MushafkuTheme(
     }
     val baseExtra = if (dark) DarkExtra else LightExtra
     val extra = if (useMonet) baseExtra.copy(divider = scheme.outlineVariant) else baseExtra
-    SideEffect {
-        val activity = context as? ComponentActivity ?: return@SideEffect
+    LaunchedEffect(dark, context) {
+        val activity = context as? ComponentActivity ?: return@LaunchedEffect
         val barStyle = if (dark) {
             SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         } else {

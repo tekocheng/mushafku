@@ -1,57 +1,77 @@
 package id.mushafku.prayer
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
 
 class AdzanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            PrayerScheduler.ACTION_TRIGGER_ADZAN -> {
+        val action = intent.action ?: return
+        when {
+            action == PrayerScheduler.ACTION_TRIGGER_ADZAN -> {
                 val slotKey = intent.getStringExtra(PrayerScheduler.EXTRA_SLOT_KEY) ?: return
                 val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: return
                 val modeName = intent.getStringExtra(PrayerScheduler.EXTRA_ALERT_MODE)
-                val mode = runCatching {
-                    PrayerAlertMode.valueOf(modeName ?: PrayerAlertMode.ADZAN.name)
-                }.getOrDefault(PrayerAlertMode.ADZAN)
+                val mode = modeName?.let {
+                    runCatching { PrayerAlertMode.valueOf(it) }.getOrNull()
+                } ?: PrayerAlertMode.OFF
                 when (mode) {
                     PrayerAlertMode.OFF -> Unit
                     PrayerAlertMode.SILENT -> AdzanService.showNormalReminder(context, slot)
                     PrayerAlertMode.NOTIF_ADZAN -> AdzanService.showAdzanNotification(context, slot)
                     PrayerAlertMode.ADZAN -> {
                         val svcIntent = Intent(context, AdzanService::class.java).apply {
-                            action = PrayerScheduler.ACTION_TRIGGER_ADZAN
+                            this.action = PrayerScheduler.ACTION_TRIGGER_ADZAN
                             putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slotKey)
                         }
-                        // Fall back to a normal notification if OEM/background limits block FGS so daily rescheduling still runs.
+                        // Fall back to adzan notification if API 31+ FGS limits block AdzanService.
                         runCatching { ContextCompat.startForegroundService(context, svcIntent) }
-                            .onFailure { AdzanService.showNormalReminder(context, slot) }
+                            .onFailure { AdzanService.showAdzanNotification(context, slot) }
                     }
                 }
-                // Schedule the next occurrence immediately so daily alarms never drop.
-                PrayerScheduler.rescheduleAll(context)
-                PrayerWidgetProvider.updateAll(context)
+                runAsyncRefresh(context, updateWidget = true)
             }
 
-            PrayerScheduler.ACTION_TRIGGER_IMSAK -> {
+            action == PrayerScheduler.ACTION_TRIGGER_IMSAK -> {
                 AdzanService.showImsakReminder(context)
-                PrayerScheduler.rescheduleAll(context)
+                runAsyncRefresh(context, updateWidget = false)
             }
 
-            PrayerScheduler.ACTION_STOP_ADZAN -> {
+            action == PrayerScheduler.ACTION_STOP_ADZAN -> {
                 context.stopService(Intent(context, AdzanService::class.java))
             }
 
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED,
-            Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED,
-            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
-            -> {
-                PrayerScheduler.rescheduleAll(context)
-                PrayerWidgetProvider.updateAll(context)
+            action == Intent.ACTION_BOOT_COMPLETED ||
+                action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+                action == Intent.ACTION_TIME_CHANGED ||
+                action == Intent.ACTION_TIMEZONE_CHANGED ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED) -> {
+                runAsyncRefresh(context, updateWidget = true)
             }
+        }
+    }
+
+    private fun runAsyncRefresh(context: Context, updateWidget: Boolean) {
+        val appContext = context.applicationContext
+        val pendingResult = goAsync()
+        refreshExecutor.execute {
+            try {
+                PrayerScheduler.rescheduleAll(appContext)
+                if (updateWidget) PrayerWidgetProvider.updateAll(appContext)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    companion object {
+        private val refreshExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "mushafku-alarm-refresh").apply { isDaemon = true }
         }
     }
 }

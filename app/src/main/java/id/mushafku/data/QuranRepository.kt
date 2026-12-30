@@ -73,12 +73,13 @@ class QuranRepository(context: Context) {
             val q = query.trim()
             if (q.length < 3 || limit <= 0) return@withContext emptyList()
             val hits = ArrayList<AyatSearchHit>(minOf(limit, 16))
+            val usePrefilter = q.none { it == '"' || it == '\\' || it < ' ' }
             for (number in 1..114) {
                 coroutineContext.ensureActive()
                 val fileName = String.format(Locale.ROOT, "quran/surah/%03d.json", number)
                 val raw = appContext.assets.open(fileName).bufferedReader().use { it.readText() }
                 // Skip JSON parsing for surahs that do not contain the query string at all.
-                if (!raw.contains(q, ignoreCase = true)) continue
+                if (usePrefilter && !raw.contains(q, ignoreCase = true)) continue
                 val detail = AppJson.decodeFromString<SurahDetail>(raw)
                 for (ayat in detail.ayat) {
                     if (ayat.teksIndonesia.contains(q, ignoreCase = true)) {
@@ -96,4 +97,19 @@ class QuranRepository(context: Context) {
             }
             hits
         }
+}
+
+object AppServices {
+    @Volatile private var storeRef: UserStore? = null
+    @Volatile private var repoRef: QuranRepository? = null
+    @Volatile private var downloaderRef: AudioDownloader? = null
+
+    fun store(context: Context): UserStore =
+        storeRef ?: synchronized(this) { storeRef ?: UserStore(context.applicationContext).also { storeRef = it } }
+
+    fun repo(context: Context): QuranRepository =
+        repoRef ?: synchronized(this) { repoRef ?: QuranRepository(context.applicationContext).also { repoRef = it } }
+
+    fun downloader(context: Context): AudioDownloader =
+        downloaderRef ?: synchronized(this) { downloaderRef ?: AudioDownloader(context.applicationContext).also { downloaderRef = it } }
 }

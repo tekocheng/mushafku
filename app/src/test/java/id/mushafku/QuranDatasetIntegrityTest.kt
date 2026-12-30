@@ -2,9 +2,11 @@ package id.mushafku
 
 import id.mushafku.data.CityPreset
 import id.mushafku.data.DailyQuote
+import id.mushafku.data.QariCatalog
 import id.mushafku.data.SurahDetail
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.SurahTafsir
+import id.mushafku.data.normalizeKemenagArabic
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.ui.matchesRegionQuery
 import kotlinx.serialization.json.Json
@@ -31,7 +33,7 @@ class QuranDatasetIntegrityTest {
         assertTrue("Missing assets/quran directory: ${root.absolutePath}", root.isDirectory)
 
         val shaLines = File(root, "SHA256SUMS.txt").readLines().filter { it.isNotBlank() }
-        assertTrue("SHA256SUMS.txt must cover index + 114 surah + 114 tafsir", shaLines.size == 229)
+        assertEquals("SHA256SUMS.txt must cover index + 114 surah + 114 tafsir", 229, shaLines.size)
 
         val listedPaths = mutableSetOf<String>()
         shaLines.forEach { line ->
@@ -52,6 +54,7 @@ class QuranDatasetIntegrityTest {
 
         val index = json.decodeFromString<List<SurahSummary>>(File(root, "index.json").readText())
         assertEquals(114, index.size)
+        val expectedQariIds = QariCatalog.all.map { it.id }.toSet()
 
         var totalAyat = 0
         var totalTafsir = 0
@@ -63,7 +66,10 @@ class QuranDatasetIntegrityTest {
             assertEquals(s.nomor, tafsir.nomor)
             assertEquals(s.jumlahAyat, detail.ayat.size)
             assertEquals(s.jumlahAyat, tafsir.tafsir.size)
-            assertEquals(6, detail.audioFull.size)
+            assertEquals(expectedQariIds, detail.audioFull.keys)
+            assertTrue(detail.audioFull.values.all { url ->
+                url.startsWith("https://") && QariCatalog.ayahAudioUrl(url, s.nomor, 1) != null
+            })
             assertEquals((1..s.jumlahAyat).toList(), detail.ayat.map { it.nomorAyat })
             assertEquals((1..s.jumlahAyat).toList(), tafsir.tafsir.map { it.ayat })
             assertTrue(
@@ -71,7 +77,7 @@ class QuranDatasetIntegrityTest {
                     it.teksArab.isNotBlank() && it.teksLatin.isNotBlank() && it.teksIndonesia.isNotBlank()
                 },
             )
-            assertTrue(detail.ayat.all { '\u08D6' !in it.teksArab.replace('\u08D6', 'ع') })
+            assertTrue(detail.ayat.all { '\u08D6' !in normalizeKemenagArabic(it.teksArab) })
             assertTrue(tafsir.tafsir.all { it.teks.isNotBlank() })
             totalAyat += detail.ayat.size
             totalTafsir += tafsir.tafsir.size
