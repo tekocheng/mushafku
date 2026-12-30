@@ -2,6 +2,7 @@ package id.mushafku
 
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.UserStore
+import id.mushafku.prayer.IslamicCalendar
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
@@ -126,5 +127,28 @@ class PrayerAndQiblaTest {
         assertEquals(1_006_000L, PrayerScheduler.nextTriggerMillis(1_006_000L, tomorrow, now))
         assertEquals(tomorrow, PrayerScheduler.nextTriggerMillis(1_005_000L, tomorrow, now))
         assertEquals(tomorrow, PrayerScheduler.nextTriggerMillis(999_000L, tomorrow, now))
+    }
+
+    @Test
+    fun islamicCalendarComputesRamadhanAndMajorEventsOffline() {
+        val jakarta = SavedLocation("Jakarta", -6.2088, 106.8456, "Asia/Jakarta")
+        val ramadhanYear = IslamicCalendar.ramadhanYearFor(LocalDate.of(2026, 12, 30))
+        val schedule = IslamicCalendar.ramadhanSchedule(jakarta, ramadhanYear)
+        assertTrue("Ramadhan length must be 29 or 30, got ${schedule.size}", schedule.size in 29..30)
+        assertTrue(schedule.all { it.schedule.imsakMillis < it.schedule.prayers.getValue(PrayerSlot.SUBUH) })
+        assertTrue(
+            schedule.all {
+                it.schedule.prayers.getValue(PrayerSlot.SUBUH) < it.schedule.prayers.getValue(PrayerSlot.MAGHRIB)
+            },
+        )
+        assertEquals(schedule.first().gregorianDate, IslamicCalendar.toGregorian(ramadhanYear, 9, 1))
+
+        val events = IslamicCalendar.eventsForYear(1448)
+        assertEquals(11, events.size)
+        assertTrue(events.any { it.title.contains("Maulid Nabi") && it.hijriLabel == "12 Rabi'ul Awal" })
+        assertTrue(events.any { it.title.contains("Isra Mi'raj") && it.hijriLabel == "27 Rajab" })
+        assertTrue(events.any { it.title.contains("Idul Fitri") && it.hijriLabel == "1 Syawal" })
+        assertTrue(events.any { it.title.contains("Idul Adha") && it.hijriLabel == "10 Dzulhijjah" })
+        assertEquals(events.map { it.startDate }, events.map { it.startDate }.sorted())
     }
 }

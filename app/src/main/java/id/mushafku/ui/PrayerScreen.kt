@@ -22,12 +22,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -54,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.mushafku.R
 import id.mushafku.data.CityPreset
 import id.mushafku.data.SavedLocation
+import id.mushafku.prayer.IslamicCalendar
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
@@ -65,6 +72,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private enum class PrayerViewMode(val label: String) {
+    TODAY("Hari Ini"),
+    IMSAKIYAH("Imsakiyah"),
+    CALENDAR("Kalender"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrayerScreen(
     location: SavedLocation,
@@ -150,6 +164,10 @@ fun PrayerScreen(
     val dateLabel = remember(today) {
         today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID")))
     }
+    val todayHijri = remember(today) { IslamicCalendar.toHijri(today) }
+    var viewMode by remember { mutableStateOf(PrayerViewMode.TODAY) }
+    var ramadhanYear by remember { mutableIntStateOf(IslamicCalendar.ramadhanYearFor(today)) }
+    var calendarYear by remember { mutableIntStateOf(todayHijri.year) }
 
     Column(
         modifier = Modifier
@@ -159,11 +177,63 @@ fun PrayerScreen(
     ) {
         Text("Jadwal Sholat", style = MaterialTheme.typography.titleLarge)
         Text(
-            dateLabel,
+            "$dateLabel · ${todayHijri.format()}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            val modes = PrayerViewMode.entries
+            modes.forEachIndexed { index, mode ->
+                SegmentedButton(
+                    selected = viewMode == mode,
+                    onClick = { viewMode = mode },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    icon = {},
+                    label = {
+                        Text(
+                            mode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        when (viewMode) {
+            PrayerViewMode.IMSAKIYAH -> {
+                ImsakiyahView(
+                    location = location,
+                    today = today,
+                    ramadhanYear = ramadhanYear,
+                    onYearChange = { ramadhanYear = it },
+                )
+                Spacer(Modifier.height(floatingBarBottomSpace()))
+                return@Column
+            }
+            PrayerViewMode.CALENDAR -> {
+                MuslimCalendarView(
+                    today = today,
+                    hijriYear = calendarYear,
+                    onYearChange = { calendarYear = it },
+                )
+                Spacer(Modifier.height(floatingBarBottomSpace()))
+                return@Column
+            }
+            PrayerViewMode.TODAY -> Unit
+        }
 
         Surface(
             modifier = Modifier.fillMaxWidth(),

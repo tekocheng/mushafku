@@ -2,7 +2,7 @@
 
 Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar dan mengunduh murottal per surat, jadwal sholat otomatis berbasis lokasi dengan alarm adzan lengkap, serta kompas arah kiblat.
 
-## Fitur v0.6.1
+## Fitur v0.7.0
 
 - **Al-Qur'an offline penuh:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Bahasa Indonesia, dan tafsir Kemenag RI di-bundle langsung di `assets/quran/` dengan verifikasi `SHA256SUMS.txt`. Pilihan ukuran huruf (Kecil, Normal, Besar, Ekstra) dengan pratinjau langsung.
 - **Kutipan ayat & hadits harian:** 17 kutipan terverifikasi di `assets/daily_quotes.json` (10 ayat Kemenag RI + 7 kutipan matan HR. Bukhari) yang berganti tiap hari secara offline.
@@ -16,7 +16,7 @@ Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar 
 
 ## Versi & Build CI
 
-- Versi otomatis: `0.6.1-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
+- Versi otomatis: `0.7.0-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
 - Build dijalankan manual lewat GitHub Actions (`Build Mushafku APK`, `workflow_dispatch`) dengan opsi `release-signed`, `minified-preview`, atau `debug`, serta `publish_release` (default `true`) yang mengunggah `Mushafku-v<ver>.apk` + `SHA256SUMS.txt` ke GitHub Releases (`--prerelease` otomatis untuk tag `-ci.`). Tidak ada auto-build saat push.
 - Keystore release disimpan di luar repository (backup wajib disimpan aman oleh pemilik). Secrets yang digunakan workflow:
   - `ANDROID_KEYSTORE_BASE64`
