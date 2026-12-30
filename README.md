@@ -8,7 +8,7 @@ Gratis · Tanpa iklan · Tanpa pelacak · [GPL-3.0](LICENSE) · Android 8.0+ (`m
 
 Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub Releases](https://github.com/tekocheng/mushafku/releases).
 
-## Fitur (`v0.7.1`)
+## Fitur (`v0.7.2`)
 
 - **Al-Qur'an offline:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, dan 4 ukuran huruf (`Kecil`–`Ekstra`) dengan pratinjau langsung.
 - **Kutipan harian:** 17 kutipan berbahasa Indonesia (10 ayat Kemenag RI + 7 matan HR. Bukhari). Ketuk kartu untuk membaca teks lengkap.
@@ -23,7 +23,7 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
 
 ## Build CI
 
-- Skema versi: `0.7.1-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
+- Skema versi: `0.7.2-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
 - GitHub Actions (`Build Mushafku APK`) hanya berjalan manual lewat `workflow_dispatch` — tidak ada build otomatis saat push.
 - Pilihan `build_mode`: `release-signed` (default), `minified-preview`, atau `debug`. Workflow menjalankan `testDebugUnitTest`, `assembleRelease`, dan `lintDebug` (error blocking), lalu mengunggah APK dan `SHA256SUMS.txt` ke GitHub Releases saat `publish_release=true`.
 - Secret signing yang diperlukan: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `KEY_ALIAS`, dan `KEY_PASSWORD`. Simpan backup keystore di luar repo.

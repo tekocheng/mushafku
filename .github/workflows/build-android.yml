@@ -12,7 +12,7 @@ on:
           - debug
         default: release-signed
       version_name:
-        description: "Optional stable versionName override (e.g. 0.7.1); blank uses 0.7.1-ci.<n>.<sha>"
+        description: "Optional stable versionName override (e.g. 0.7.2); blank uses 0.7.2-ci.<n>.<sha>"
         type: string
         default: ""
       publish_release:
@@ -65,7 +65,7 @@ jobs:
           if [[ -n "${INPUT_VER}" ]]; then
             version_name="${INPUT_VER#v}"
           else
-            version_name="0.7.1-ci.${count}.${sha}"
+            version_name="0.7.2-ci.${count}.${sha}"
           fi
           if [[ "${version_name}" == *-ci.* ]]; then
             is_prerelease="true"
