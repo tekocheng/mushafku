@@ -89,12 +89,14 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             }.getOrNull()
 
         private fun buildViewsAndNextBoundary(context: Context): Pair<RemoteViews, Long> {
-            val location = UserStore(context).savedLocation
+            val store = UserStore(context)
+            val location = store.savedLocation
+            val offsetMin = store.prayerOffsetMinutes
             val now = System.currentTimeMillis()
             val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
             val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
-            val schedule = PrayerCalculator.calculate(location, today)
-            val next = PrayerCalculator.nextPrayer(location, now)
+            val schedule = PrayerCalculator.calculate(location, today, offsetMin)
+            val next = PrayerCalculator.nextPrayer(location, now, offsetMin)
             val nextMidnightMs = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             val nextRefreshMs = minOf(next.epochMillis, nextMidnightMs)
             val hijri = IslamicCalendar.toHijri(today)

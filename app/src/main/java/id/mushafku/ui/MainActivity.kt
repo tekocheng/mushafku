@@ -44,12 +44,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -74,6 +76,7 @@ import id.mushafku.BuildConfig
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.data.AppUpdater
 import id.mushafku.data.AudioDownloader
+import id.mushafku.data.AudioPlaybackMode
 import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.CityPreset
 import id.mushafku.data.DailyQuote
@@ -229,6 +232,8 @@ private fun MushafkuApp(
     var lastRead by remember { mutableStateOf(store.lastRead) }
     var savedLocation by remember { mutableStateOf(store.savedLocation) }
     var alarmModes by remember { mutableStateOf(store.getAlarmModes()) }
+    var prayerOffsetMinutes by remember { mutableIntStateOf(store.prayerOffsetMinutes) }
+    var imsakReminderEnabled by remember { mutableStateOf(store.imsakReminderEnabled) }
     var audioRevision by remember { mutableIntStateOf(0) }
     var muazinRev by remember { mutableIntStateOf(0) }
     val downloadProgress = remember { mutableStateMapOf<String, Float>() }
@@ -248,9 +253,26 @@ private fun MushafkuApp(
     var updateError by remember { mutableStateOf<String?>(null) }
     var setupCompleted by remember { mutableStateOf(store.setupCompleted) }
     var fontSizePreset by remember { mutableStateOf(store.fontSizePreset) }
+    var showLatin by remember { mutableStateOf(store.showLatin) }
+    var showTranslation by remember { mutableStateOf(store.showTranslation) }
+    var keepScreenOnReading by remember { mutableStateOf(store.keepScreenOnReading) }
+    var fullReadMode by remember { mutableStateOf(store.fullReadMode) }
+    var audioPlaybackMode by remember { mutableStateOf(store.audioPlaybackMode) }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
+    val latestSurahIndex by rememberUpdatedState(surahIndex)
+    val latestQariId by rememberUpdatedState(selectedQariId)
+    val latestPlaybackMode by rememberUpdatedState(audioPlaybackMode)
+    val latestAutoNextRef = remember { mutableStateOf<((String?) -> Unit)?>(null) }
+
+    LaunchedEffect(controller, audioPlaybackMode) {
+        controller?.repeatMode = if (audioPlaybackMode == AudioPlaybackMode.REPEAT_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+    }
 
     DisposableEffect(context) {
         val token = SessionToken(context, ComponentName(context, QuranPlaybackService::class.java))
@@ -265,10 +287,15 @@ private fun MushafkuApp(
                         }
 
                         override fun onPlaybackStateChanged(state: Int) {
+                            val currentId = mc.currentMediaItem?.mediaId
                             playback = playback.copy(
                                 isBuffering = state == Player.STATE_BUFFERING,
-                                mediaId = mc.currentMediaItem?.mediaId,
+                                mediaId = currentId,
                             )
+                            if (state == Player.STATE_ENDED && latestPlaybackMode == AudioPlaybackMode.AUTO_NEXT) {
+                                // Post to avoid mutating ExoPlayer media items re-entrantly during callback dispatch.
+                                mainHandler.post { latestAutoNextRef.value?.invoke(currentId) }
+                            }
                         }
 
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -416,6 +443,25 @@ private fun MushafkuApp(
         qariId = qariId,
         missingMessage = "Audio ayat tidak tersedia untuk qari ini.",
     )
+
+    SideEffect {
+        latestAutoNextRef.value = { endedMediaId ->
+            val counts = latestSurahIndex.associate { it.nomor to it.jumlahAyat }
+            val next = nextPlaybackTarget(endedMediaId, counts)
+            if (next != null) {
+                val nextSurah = latestSurahIndex.firstOrNull { it.nomor == next.first }
+                if (nextSurah != null) {
+                    val qari = latestQariId
+                    val nextAyat = next.second
+                    if (nextAyat != null) {
+                        playOrToggleAyah(nextSurah, nextAyat, qari)
+                    } else {
+                        playOrToggle(nextSurah, qari)
+                    }
+                }
+            }
+        }
+    }
 
     fun startAudioDownload(
         key: String,
@@ -585,7 +631,7 @@ private fun MushafkuApp(
     fun updateLocation(newLoc: SavedLocation) {
         savedLocation = newLoc
         store.savedLocation = newLoc
-        if (alarmModes.values.any { it != PrayerAlertMode.OFF }) {
+        if (imsakReminderEnabled || alarmModes.values.any { it != PrayerAlertMode.OFF }) {
             PrayerScheduler.rescheduleAll(context)
         }
         PrayerWidgetProvider.updateAll(context)
@@ -778,7 +824,7 @@ private fun MushafkuApp(
                         onFinish = {
                             store.setupCompleted = true
                             setupCompleted = true
-                            if (alarmModes.values.any { it != PrayerAlertMode.OFF }) {
+                            if (imsakReminderEnabled || alarmModes.values.any { it != PrayerAlertMode.OFF }) {
                                 PrayerScheduler.rescheduleAll(context)
                             }
                         },
@@ -799,6 +845,11 @@ private fun MushafkuApp(
                             audioRevision = audioRevision,
                             selectedQariId = selectedQariId,
                             fontSize = fontSizePreset,
+                            showLatin = showLatin,
+                            showTranslation = showTranslation,
+                            keepScreenOn = keepScreenOnReading,
+                            fullReadMode = fullReadMode,
+                            audioPlaybackMode = audioPlaybackMode,
                             bookmarks = bookmarks,
                             playback = playback,
                             downloadProgress = downloadProgress["$selectedQariId:$surahNum"],
@@ -811,6 +862,18 @@ private fun MushafkuApp(
                             onSelectQari = { id ->
                                 selectedQariId = id
                                 store.selectedQariId = id
+                            },
+                            onToggleFullReadMode = {
+                                val next = !fullReadMode
+                                fullReadMode = next
+                                store.fullReadMode = next
+                            },
+                            onCycleAudioPlaybackMode = {
+                                val modes = AudioPlaybackMode.entries
+                                val next = modes[(audioPlaybackMode.ordinal + 1) % modes.size]
+                                audioPlaybackMode = next
+                                store.audioPlaybackMode = next
+                                showMessage("Mode putar: ${next.label}")
                             },
                             onPlayToggle = { s -> playOrToggle(s, selectedQariId) },
                             onDownload = { s -> downloadSurah(s, selectedQariId) },
@@ -844,6 +907,7 @@ private fun MushafkuApp(
                                 lastRead = surah to ayat
                                 store.lastRead = surah to ayat
                             },
+                            onMessage = ::showMessage,
                         )
                     }
 
@@ -859,6 +923,7 @@ private fun MushafkuApp(
                                 dailyQuotes = dailyQuotes,
                                 error = indexError,
                                 lastRead = lastRead,
+                                repo = repo,
                                 downloader = downloader,
                                 selectedQariId = selectedQariId,
                                 audioRevision = audioRevision,
@@ -872,6 +937,8 @@ private fun MushafkuApp(
                                 location = savedLocation,
                                 cities = cities,
                                 alarmModes = alarmModes,
+                                offsetMinutes = prayerOffsetMinutes,
+                                imsakReminderEnabled = imsakReminderEnabled,
                                 isActive = pagerState.settledPage == AppTab.PRAYER.ordinal &&
                                     currentSurahTarget == null &&
                                     openSettingsSection == null,
@@ -890,6 +957,22 @@ private fun MushafkuApp(
                                 onSetAlarmMode = { slot, mode ->
                                     alarmModes = store.setAlarmMode(slot, mode)
                                     PrayerScheduler.rescheduleAll(context)
+                                },
+                                onOffsetMinutesChange = { offset ->
+                                    val clamped = offset.coerceIn(
+                                        id.mushafku.prayer.PrayerCalculator.MIN_OFFSET_MIN,
+                                        id.mushafku.prayer.PrayerCalculator.MAX_OFFSET_MIN,
+                                    )
+                                    prayerOffsetMinutes = clamped
+                                    store.prayerOffsetMinutes = clamped
+                                    PrayerScheduler.rescheduleAll(context)
+                                    PrayerWidgetProvider.updateAll(context)
+                                },
+                                onImsakReminderChange = { enabled ->
+                                    imsakReminderEnabled = enabled
+                                    store.imsakReminderEnabled = enabled
+                                    PrayerScheduler.rescheduleAll(context)
+                                    showMessage(if (enabled) "Pengingat Imsak aktif." else "Pengingat Imsak dimatikan.")
                                 },
                                 onMessage = ::showMessage,
                             )
@@ -928,6 +1011,9 @@ private fun MushafkuApp(
                                 themeMode = themeMode,
                                 dynamicColorEnabled = dynamicColorEnabled,
                                 fontSizePreset = fontSizePreset,
+                                showLatin = showLatin,
+                                showTranslation = showTranslation,
+                                keepScreenOnReading = keepScreenOnReading,
                                 selectedQariId = selectedQariId,
                                 selectedRegularMuazinId = selectedRegularMuazinId,
                                 selectedFajrMuazinId = selectedFajrMuazinId,
@@ -954,6 +1040,18 @@ private fun MushafkuApp(
                                 onFontSizeChange = { preset ->
                                     fontSizePreset = preset
                                     store.fontSizePreset = preset
+                                },
+                                onShowLatinChange = { enabled ->
+                                    showLatin = enabled
+                                    store.showLatin = enabled
+                                },
+                                onShowTranslationChange = { enabled ->
+                                    showTranslation = enabled
+                                    store.showTranslation = enabled
+                                },
+                                onKeepScreenOnChange = { enabled ->
+                                    keepScreenOnReading = enabled
+                                    store.keepScreenOnReading = enabled
                                 },
                                 onSelectQari = { id ->
                                     selectedQariId = id
@@ -1109,4 +1207,22 @@ private fun MushafkuApp(
             },
         )
     }
+}
+
+internal fun nextPlaybackTarget(mediaId: String?, surahCounts: Map<Int, Int>): Pair<Int, Int?>? {
+    val parts = mediaId?.split(":") ?: return null
+    val surah = parts.getOrNull(1)?.toIntOrNull() ?: return null
+    if (parts.size == 3) {
+        val ayat = parts[2].toIntOrNull() ?: return null
+        val maxAyat = surahCounts[surah] ?: return null
+        return when {
+            ayat < maxAyat -> surah to (ayat + 1)
+            surah < 114 -> (surah + 1) to 1
+            else -> null
+        }
+    }
+    if (parts.size == 2) {
+        return if (surah < 114) (surah + 1) to null else null
+    }
+    return null
 }

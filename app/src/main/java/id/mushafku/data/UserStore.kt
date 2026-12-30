@@ -10,6 +10,12 @@ import kotlinx.serialization.json.Json
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class AudioPlaybackMode(val label: String) {
+    SINGLE("Sekali"),
+    REPEAT_ONE("Ulang"),
+    AUTO_NEXT("Lanjut"),
+}
+
 enum class FontSizePreset(
     val label: String,
     val arabSp: Int,
@@ -123,6 +129,34 @@ class UserStore(context: Context) {
         get() = readEnum(KEY_FONT_SIZE, FontSizePreset.NORMAL)
         set(value) = prefs.edit { putString(KEY_FONT_SIZE, value.name) }
 
+    var showLatin: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_LATIN, true)
+        set(value) = prefs.edit { putBoolean(KEY_SHOW_LATIN, value) }
+
+    var showTranslation: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_TRANSLATION, true)
+        set(value) = prefs.edit { putBoolean(KEY_SHOW_TRANSLATION, value) }
+
+    var keepScreenOnReading: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
+        set(value) = prefs.edit { putBoolean(KEY_KEEP_SCREEN_ON, value) }
+
+    var fullReadMode: Boolean
+        get() = prefs.getBoolean(KEY_FULL_READ_MODE, false)
+        set(value) = prefs.edit { putBoolean(KEY_FULL_READ_MODE, value) }
+
+    var audioPlaybackMode: AudioPlaybackMode
+        get() = readEnum(KEY_AUDIO_PLAYBACK_MODE, AudioPlaybackMode.SINGLE)
+        set(value) = prefs.edit { putString(KEY_AUDIO_PLAYBACK_MODE, value.name) }
+
+    var prayerOffsetMinutes: Int
+        get() = prefs.getInt(KEY_PRAYER_OFFSET_MIN, 0).coerceIn(-10, 10)
+        set(value) = prefs.edit { putInt(KEY_PRAYER_OFFSET_MIN, value.coerceIn(-10, 10)) }
+
+    var imsakReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_IMSAK_REMINDER, false)
+        set(value) = prefs.edit { putBoolean(KEY_IMSAK_REMINDER, value) }
+
     fun getBookmarks(): List<BookmarkEntry> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
         return runCatching { AppJson.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
@@ -191,5 +225,12 @@ class UserStore(context: Context) {
         private const val KEY_SETUP_COMPLETED = "setup_completed"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"
         private const val KEY_FONT_SIZE = "font_size_preset"
+        private const val KEY_SHOW_LATIN = "show_latin"
+        private const val KEY_SHOW_TRANSLATION = "show_translation"
+        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on_reading"
+        private const val KEY_FULL_READ_MODE = "full_read_mode"
+        private const val KEY_AUDIO_PLAYBACK_MODE = "audio_playback_mode"
+        private const val KEY_PRAYER_OFFSET_MIN = "prayer_offset_min"
+        private const val KEY_IMSAK_REMINDER = "imsak_reminder_enabled"
     }
 }

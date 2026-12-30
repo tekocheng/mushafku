@@ -51,11 +51,12 @@ fun ImsakiyahView(
     location: SavedLocation,
     today: LocalDate,
     ramadhanYear: Int,
+    offsetMinutes: Int = 0,
     onYearChange: (Int) -> Unit,
 ) {
     val extra = LocalExtraColors.current
-    val days = remember(location.lat, location.lon, location.tz, ramadhanYear) {
-        IslamicCalendar.ramadhanSchedule(location, ramadhanYear)
+    val days = remember(location.lat, location.lon, location.tz, ramadhanYear, offsetMinutes) {
+        IslamicCalendar.ramadhanSchedule(location, ramadhanYear, offsetMinutes)
     }
     val startDate = days.firstOrNull()?.gregorianDate
     val endDate = days.lastOrNull()?.gregorianDate

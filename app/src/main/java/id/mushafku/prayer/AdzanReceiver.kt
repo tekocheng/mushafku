@@ -31,6 +31,11 @@ class AdzanReceiver : BroadcastReceiver() {
                 PrayerWidgetProvider.updateAll(context)
             }
 
+            PrayerScheduler.ACTION_TRIGGER_IMSAK -> {
+                AdzanService.showImsakReminder(context)
+                PrayerScheduler.rescheduleAll(context)
+            }
+
             PrayerScheduler.ACTION_STOP_ADZAN -> {
                 context.stopService(Intent(context, AdzanService::class.java))
             }

@@ -283,12 +283,23 @@ class AdzanService : Service() {
             }
         }
 
-        fun showNormalReminder(context: Context, slot: PrayerSlot) {
+        fun showImsakReminder(context: Context) =
+            postReminder(context, 4210, "Waktu Imsak", "Sekitar 10 menit menuju Subuh.")
+
+        fun showNormalReminder(context: Context, slot: PrayerSlot) =
+            postReminder(
+                context,
+                REMINDER_NOTIF_ID_BASE + slot.ordinal,
+                "Waktu ${slot.label}",
+                "Saatnya menunaikan sholat ${slot.label}.",
+            )
+
+        private fun postReminder(context: Context, notifId: Int, title: String, text: String) {
             ensureChannel(context)
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             val openApp = PendingIntent.getActivity(
                 context,
-                2003 + slot.ordinal,
+                2003 + (notifId - REMINDER_NOTIF_ID_BASE).coerceAtLeast(0),
                 Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 },
@@ -296,12 +307,12 @@ class AdzanService : Service() {
             )
             val notif = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_nav_prayer)
-                .setContentTitle("Waktu ${slot.label}")
-                .setContentText("Saatnya menunaikan sholat ${slot.label}.")
+                .setContentTitle(title)
+                .setContentText(text)
                 .setAutoCancel(true)
                 .setContentIntent(openApp)
                 .build()
-            nm.notify(REMINDER_NOTIF_ID_BASE + slot.ordinal, notif)
+            nm.notify(notifId, notif)
         }
 
         fun stopPendingIntent(context: Context): PendingIntent {

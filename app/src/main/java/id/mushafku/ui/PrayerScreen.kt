@@ -33,6 +33,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,10 +87,14 @@ fun PrayerScreen(
     location: SavedLocation,
     cities: List<CityPreset>,
     alarmModes: Map<PrayerSlot, PrayerAlertMode>,
+    offsetMinutes: Int,
+    imsakReminderEnabled: Boolean,
     isActive: Boolean = true,
     onSelectCity: (CityPreset) -> Unit,
     onRequestGps: ((Boolean) -> Unit) -> Unit,
     onSetAlarmMode: (PrayerSlot, PrayerAlertMode) -> Unit,
+    onOffsetMinutesChange: (Int) -> Unit,
+    onImsakReminderChange: (Boolean) -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -96,7 +103,7 @@ fun PrayerScreen(
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showCityDialog by remember { mutableStateOf(false) }
     var modePickerSlot by remember { mutableStateOf<PrayerSlot?>(null) }
-    var pendingNotifRequest by remember { mutableStateOf<Pair<PrayerSlot, PrayerAlertMode>?>(null) }
+    var pendingNotifAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var gpsLoading by remember { mutableStateOf(false) }
     var canExact by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
     var isResumed by remember(lifecycleOwner) {
@@ -142,12 +149,21 @@ fun PrayerScreen(
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val pending = pendingNotifRequest
-        pendingNotifRequest = null
-        if (granted && pending != null) {
-            onSetAlarmMode(pending.first, pending.second)
+        val action = pendingNotifAction
+        pendingNotifAction = null
+        if (granted && action != null) {
+            action()
         } else if (!granted) {
             onMessage("Aktifkan izin notifikasi untuk menampilkan pengingat sholat.")
+        }
+    }
+
+    val runWithNotifPermission: (() -> Unit) -> Unit = { action ->
+        if (!hasNotificationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pendingNotifAction = action
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
         }
     }
 
@@ -155,11 +171,11 @@ fun PrayerScreen(
         runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
     }
     val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-    val schedule = remember(location.lat, location.lon, location.tz, today) {
-        PrayerCalculator.calculate(location, today)
+    val schedule = remember(location.lat, location.lon, location.tz, today, offsetMinutes) {
+        PrayerCalculator.calculate(location, today, offsetMinutes)
     }
-    val next = remember(location.lat, location.lon, location.tz, nowMillis / 60_000L) {
-        PrayerCalculator.nextPrayer(location, nowMillis)
+    val next = remember(location.lat, location.lon, location.tz, nowMillis / 60_000L, offsetMinutes) {
+        PrayerCalculator.nextPrayer(location, nowMillis, offsetMinutes)
     }
     val dateLabel = remember(today) {
         today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID")))
@@ -210,6 +226,7 @@ fun PrayerScreen(
                 location = location,
                 today = today,
                 ramadhanYear = ramadhanYear,
+                offsetMinutes = offsetMinutes,
                 onYearChange = { ramadhanYear = it },
             )
             PrayerViewMode.CALENDAR -> MuslimCalendarView(
@@ -235,7 +252,12 @@ fun PrayerScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(location.label, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "${location.tz} · Kemenag RI (offline)",
+                            if (offsetMinutes == 0) {
+                                "${location.tz} · Kemenag RI (offline)"
+                            } else {
+                                val sign = if (offsetMinutes > 0) "+" else ""
+                                "${location.tz} · Kemenag RI ($sign$offsetMinutes mnt)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -412,6 +434,85 @@ fun PrayerScreen(
                 }
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Koreksi jadwal (ihtiyat)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Geser semua waktu jika beda dengan masjid lokal.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            enabled = offsetMinutes > PrayerCalculator.MIN_OFFSET_MIN,
+                            modifier = Modifier.semantics { contentDescription = "Kurangi koreksi 1 menit" },
+                            onClick = { onOffsetMinutesChange(offsetMinutes - 1) },
+                        ) {
+                            Text("−")
+                        }
+                        Text(
+                            if (offsetMinutes > 0) "+$offsetMinutes m" else "$offsetMinutes m",
+                            style = TextStyle(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        )
+                        TextButton(
+                            enabled = offsetMinutes < PrayerCalculator.MAX_OFFSET_MIN,
+                            modifier = Modifier.semantics { contentDescription = "Tambah koreksi 1 menit" },
+                            onClick = { onOffsetMinutesChange(offsetMinutes + 1) },
+                        ) {
+                            Text("+")
+                        }
+                    }
+                }
+                HorizontalDivider(color = extra.divider)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Pengingat Imsak", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Notifikasi 10 menit sebelum Subuh (${schedule.formatTime(schedule.imsakMillis)}).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = imsakReminderEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                runWithNotifPermission { onImsakReminderChange(true) }
+                            } else {
+                                onImsakReminderChange(false)
+                            }
+                        },
+                    )
+                }
+            }
+        }
             }
         }
         Spacer(Modifier.height(floatingBarBottomSpace()))
@@ -422,9 +523,8 @@ fun PrayerScreen(
         val currentMode = alarmModes[activeSlot] ?: PrayerAlertMode.OFF
         val selectMode: (PrayerAlertMode) -> Unit = { option ->
             modePickerSlot = null
-            if (option != PrayerAlertMode.OFF && !hasNotificationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pendingNotifRequest = activeSlot to option
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (option != PrayerAlertMode.OFF) {
+                runWithNotifPermission { onSetAlarmMode(activeSlot, option) }
             } else {
                 onSetAlarmMode(activeSlot, option)
             }

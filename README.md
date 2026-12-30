@@ -10,10 +10,10 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
 
 ## Fitur (`v0.7.5`)
 
-- **Al-Qur'an offline:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, dan 4 ukuran huruf (`Kecil`–`Ekstra`) dengan pratinjau langsung.
+- **Al-Qur'an offline:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, 4 ukuran huruf (`Kecil`–`Ekstra`), toggle Latin/terjemahan, layar tetap menyala saat membaca, salin/bagikan ayat, lompat ke nomor ayat, pencarian isi terjemahan, serta **Mode Full** (tampilan mushaf Arab penuh tanpa gangguan).
 - **Kutipan harian:** 17 kutipan berbahasa Indonesia (10 ayat Kemenag RI + 7 matan HR. Bukhari). Ketuk kartu untuk membaca teks lengkap.
-- **Murottal (6 qari):** streaming atau unduh offline per surat maupun per ayat (dengan unduh massal dan tombol batal). Penulisan file bersifat atomik (`.part` ke `.mp3`) di `noBackupFilesDir`.
-- **Jadwal sholat & widget:** perhitungan offline Kemenag RI memakai `adhan2` dari GPS atau 514 kabupaten/kota di 38 provinsi Indonesia, lengkap dengan widget layar utama terang/gelap.
+- **Murottal (6 qari):** streaming atau unduh offline per surat maupun per ayat (dengan unduh massal, tombol batal, dan mode putar **Sekali** / **Ulang** / **Lanjut**). Penulisan file bersifat atomik (`.part` ke `.mp3`) di `noBackupFilesDir`.
+- **Jadwal sholat & widget:** perhitungan offline Kemenag RI memakai `adhan2` dari GPS atau 514 kabupaten/kota di 38 provinsi Indonesia, koreksi menit ihtiyat (`-10` s.d. `+10`), pengingat Imsak, dan widget layar utama terang/gelap.
 - **Ramadhan, Imsakiyah & Kalender Muslim:** jadwal Imsakiyah 29/30 hari Ramadhan (kolom `Imsak`, `Subuh`, dan `Maghrib` tampil tanpa geser) serta 11 hari besar Islam memakai `HijrahDate` (Umm al-Qura) bawaan Android.
 - **Alarm adzan per waktu:** pilih **Mati**, **Notif saja**, atau **Adzan** untuk setiap waktu sholat. Tersedia 4 muazin reguler (Nasser al Qatami bawaan offline + 3 unduhan Archive.org) dan 2 opsi adzan Subuh (Misyari Rasyid Al-Afasi bawaan offline atau ikuti muazin reguler).
 - **Kiblat digital:** panduan `Putar ke kiri`, `Putar ke kanan`, atau `Lurus ke kiblat` dalam derajat tabular dengan haptic saat sejajar dan koreksi deklinasi magnet.

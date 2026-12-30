@@ -57,27 +57,31 @@ data class NextPrayer(
 )
 
 object PrayerCalculator {
-    // Kemenag RI parameters: Fajr 20°, Isha 18°, Shafi'i Asr, +2 min ihtiyat margin.
-    // shortcut: uses uniform +2 min ihtiyat matching common SIHAT schedules; verified within +-2 min in PrayerAndQiblaTest.
-    fun kemenagParameters(): CalculationParameters =
-        CalculationMethod.SINGAPORE.parameters.copy(
+    // Kemenag RI parameters: Fajr 20°, Isha 18°, Shafi'i Asr, +2 min ihtiyat margin plus optional user offset.
+    fun kemenagParameters(offsetMinutes: Int = 0): CalculationParameters {
+        val adj = offsetMinutes.coerceIn(MIN_OFFSET_MIN, MAX_OFFSET_MIN)
+        return CalculationMethod.SINGAPORE.parameters.copy(
             madhab = Madhab.SHAFI,
             methodAdjustments = PrayerAdjustments(),
             prayerAdjustments = PrayerAdjustments(
-                fajr = 2,
-                sunrise = 0,
-                dhuhr = 2,
-                asr = 2,
-                maghrib = 2,
-                isha = 2,
+                fajr = 2 + adj,
+                sunrise = adj,
+                dhuhr = 2 + adj,
+                asr = 2 + adj,
+                maghrib = 2 + adj,
+                isha = 2 + adj,
             ),
         )
+    }
 
-    fun calculate(location: SavedLocation, date: LocalDate): DailySchedule {
+    const val MIN_OFFSET_MIN = -10
+    const val MAX_OFFSET_MIN = 10
+
+    fun calculate(location: SavedLocation, date: LocalDate, offsetMinutes: Int = 0): DailySchedule {
         val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
         val coords = Coordinates(location.lat, location.lon)
         val components = DateComponents(date.year, date.monthValue, date.dayOfMonth)
-        val times = PrayerTimes(coords, components, kemenagParameters())
+        val times = PrayerTimes(coords, components, kemenagParameters(offsetMinutes))
         val fajrMs = times.fajr.toEpochMilliseconds()
         return DailySchedule(
             date = date,
@@ -94,15 +98,15 @@ object PrayerCalculator {
         )
     }
 
-    fun nextPrayer(location: SavedLocation, nowMillis: Long): NextPrayer {
+    fun nextPrayer(location: SavedLocation, nowMillis: Long, offsetMinutes: Int = 0): NextPrayer {
         val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-        val todaySchedule = calculate(location, today)
+        val todaySchedule = calculate(location, today, offsetMinutes)
         PrayerSlot.entries.forEach { slot ->
             val t = todaySchedule.prayers.getValue(slot)
             if (t > nowMillis) return NextPrayer(slot, t)
         }
-        val tomorrow = calculate(location, today.plusDays(1))
+        val tomorrow = calculate(location, today.plusDays(1), offsetMinutes)
         return NextPrayer(PrayerSlot.SUBUH, tomorrow.prayers.getValue(PrayerSlot.SUBUH))
     }
 
@@ -112,9 +116,11 @@ object PrayerCalculator {
 
 object PrayerScheduler {
     const val ACTION_TRIGGER_ADZAN = "id.mushafku.action.TRIGGER_ADZAN"
+    const val ACTION_TRIGGER_IMSAK = "id.mushafku.action.TRIGGER_IMSAK"
     const val ACTION_STOP_ADZAN = "id.mushafku.action.STOP_ADZAN"
     const val EXTRA_SLOT_KEY = "slot_key"
     const val EXTRA_ALERT_MODE = "alert_mode"
+    private const val IMSAK_REQUEST_CODE = 1006
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -129,12 +135,13 @@ object PrayerScheduler {
         val store = UserStore(context)
         val location = store.savedLocation
         val modes = store.getAlarmModes()
+        val offsetMin = store.prayerOffsetMinutes
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
         val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
         val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
-        val todaySchedule = PrayerCalculator.calculate(location, today)
-        val tomorrowSchedule = PrayerCalculator.calculate(location, today.plusDays(1))
+        val todaySchedule = PrayerCalculator.calculate(location, today, offsetMin)
+        val tomorrowSchedule = PrayerCalculator.calculate(location, today.plusDays(1), offsetMin)
         val exact = canScheduleExact(context)
 
         PrayerSlot.entries.forEach { slot ->
@@ -164,6 +171,33 @@ object PrayerScheduler {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
             }
         }
+
+        val imsakPi = imsakPendingIntent(context)
+        am.cancel(imsakPi)
+        if (store.imsakReminderEnabled) {
+            val targetTime = nextTriggerMillis(
+                todayTime = todaySchedule.imsakMillis,
+                tomorrowTime = tomorrowSchedule.imsakMillis,
+                nowMillis = now,
+            )
+            if (exact) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
+            }
+        }
+    }
+
+    fun imsakPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, AdzanReceiver::class.java).apply {
+            action = ACTION_TRIGGER_IMSAK
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            IMSAK_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     fun triggerPendingIntent(

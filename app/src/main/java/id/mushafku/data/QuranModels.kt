@@ -82,3 +82,10 @@ data class DailyQuote(
     val text: String,
     val source: String,
 )
+
+data class AyatSearchHit(
+    val surahNumber: Int,
+    val surahName: String,
+    val ayatNumber: Int,
+    val textIndonesia: String,
+)

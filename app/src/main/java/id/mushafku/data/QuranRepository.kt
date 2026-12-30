@@ -2,9 +2,11 @@ package id.mushafku.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 val AppJson = Json { ignoreUnknownKeys = true }
 
@@ -65,4 +67,33 @@ class QuranRepository(context: Context) {
         val text = appContext.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
         AppJson.decodeFromString<List<DailyQuote>>(text).also { cachedQuotes = it }
     }
+
+    suspend fun searchTranslations(query: String, limit: Int = 40): List<AyatSearchHit> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.length < 3 || limit <= 0) return@withContext emptyList()
+            val hits = ArrayList<AyatSearchHit>(minOf(limit, 16))
+            for (number in 1..114) {
+                coroutineContext.ensureActive()
+                val fileName = String.format(Locale.ROOT, "quran/surah/%03d.json", number)
+                val raw = appContext.assets.open(fileName).bufferedReader().use { it.readText() }
+                // Skip JSON parsing for surahs that do not contain the query string at all.
+                if (!raw.contains(q, ignoreCase = true)) continue
+                val detail = AppJson.decodeFromString<SurahDetail>(raw)
+                for (ayat in detail.ayat) {
+                    if (ayat.teksIndonesia.contains(q, ignoreCase = true)) {
+                        hits.add(
+                            AyatSearchHit(
+                                surahNumber = detail.nomor,
+                                surahName = detail.namaLatin,
+                                ayatNumber = ayat.nomorAyat,
+                                textIndonesia = ayat.teksIndonesia,
+                            ),
+                        )
+                        if (hits.size >= limit) return@withContext hits
+                    }
+                }
+            }
+            hits
+        }
 }

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -97,6 +98,9 @@ fun SettingsScreen(
     themeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
     fontSizePreset: FontSizePreset,
+    showLatin: Boolean,
+    showTranslation: Boolean,
+    keepScreenOnReading: Boolean,
     selectedQariId: String,
     selectedRegularMuazinId: String,
     selectedFajrMuazinId: String,
@@ -116,6 +120,9 @@ fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onFontSizeChange: (FontSizePreset) -> Unit,
+    onShowLatinChange: (Boolean) -> Unit,
+    onShowTranslationChange: (Boolean) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
     onSelectQari: (String) -> Unit,
     onSelectRegularMuazin: (String) -> Unit,
     onSelectFajrMuazin: (String) -> Unit,
@@ -266,9 +273,15 @@ fun SettingsScreen(
                             themeMode = themeMode,
                             dynamicColorEnabled = dynamicColorEnabled,
                             fontSizePreset = fontSizePreset,
+                            showLatin = showLatin,
+                            showTranslation = showTranslation,
+                            keepScreenOnReading = keepScreenOnReading,
                             onThemeChange = onThemeChange,
                             onDynamicColorChange = onDynamicColorChange,
                             onFontSizeChange = onFontSizeChange,
+                            onShowLatinChange = onShowLatinChange,
+                            onShowTranslationChange = onShowTranslationChange,
+                            onKeepScreenOnChange = onKeepScreenOnChange,
                         )
 
                         SettingsSection.VOICES -> VoicesSettingsContent(
@@ -326,10 +339,17 @@ private fun DisplaySettingsContent(
     themeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
     fontSizePreset: FontSizePreset,
+    showLatin: Boolean,
+    showTranslation: Boolean,
+    keepScreenOnReading: Boolean,
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onFontSizeChange: (FontSizePreset) -> Unit,
+    onShowLatinChange: (Boolean) -> Unit,
+    onShowTranslationChange: (Boolean) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
 ) {
+    val extra = LocalExtraColors.current
     ThemePreferenceSection(
         themeMode = themeMode,
         dynamicColorEnabled = dynamicColorEnabled,
@@ -396,14 +416,84 @@ private fun DisplaySettingsContent(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Text(
-                    text = "Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.",
-                    fontSize = fontSizePreset.translationSp.sp,
-                    lineHeight = (fontSizePreset.translationSp + 6).sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (showLatin) {
+                    Text(
+                        text = "Bismillāhir-raḥmānir-raḥīm(i).",
+                        fontSize = fontSizePreset.latinSp.sp,
+                        lineHeight = (fontSizePreset.latinSp + 6).sp,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (showTranslation) {
+                    Text(
+                        text = "Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.",
+                        fontSize = fontSizePreset.translationSp.sp,
+                        lineHeight = (fontSizePreset.translationSp + 6).sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Tampilan Bacaan", style = MaterialTheme.typography.titleMedium)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Column {
+                DisplayToggleRow(
+                    title = "Transliterasi Latin",
+                    subtitle = "Tampilkan bacaan Latin di bawah teks Arab.",
+                    checked = showLatin,
+                    onCheckedChange = onShowLatinChange,
+                )
+                HorizontalDivider(color = extra.divider)
+                DisplayToggleRow(
+                    title = "Terjemahan Indonesia",
+                    subtitle = "Tampilkan arti Kemenag RI di mode kartu.",
+                    checked = showTranslation,
+                    onCheckedChange = onShowTranslationChange,
+                )
+                HorizontalDivider(color = extra.divider)
+                DisplayToggleRow(
+                    title = "Layar tetap menyala",
+                    subtitle = "Cegah layar meredup saat membaca Al-Qur'an.",
+                    checked = keepScreenOnReading,
+                    onCheckedChange = onKeepScreenOnChange,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DisplayToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

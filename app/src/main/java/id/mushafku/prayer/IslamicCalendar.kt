@@ -80,7 +80,7 @@ object IslamicCalendar {
         return year.coerceIn(MIN_SUPPORTED_YEAR, MAX_SUPPORTED_YEAR)
     }
 
-    fun ramadhanSchedule(location: SavedLocation, hYear: Int): List<ImsakiyahDay> {
+    fun ramadhanSchedule(location: SavedLocation, hYear: Int, offsetMinutes: Int = 0): List<ImsakiyahDay> {
         if (hYear !in MIN_SUPPORTED_YEAR..MAX_SUPPORTED_YEAR) return emptyList()
         return runCatching {
             val first = HijrahDate.of(hYear, RAMADHAN_MONTH, 1)
@@ -91,7 +91,7 @@ object IslamicCalendar {
                 ImsakiyahDay(
                     ramadhanDay = day,
                     gregorianDate = date,
-                    schedule = PrayerCalculator.calculate(location, date),
+                    schedule = PrayerCalculator.calculate(location, date, offsetMinutes),
                 )
             }
         }.getOrDefault(emptyList())

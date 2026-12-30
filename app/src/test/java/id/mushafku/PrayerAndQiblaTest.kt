@@ -1,5 +1,6 @@
 package id.mushafku
 
+import id.mushafku.data.AyatItem
 import id.mushafku.data.DailyQuote
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.UserStore
@@ -11,6 +12,9 @@ import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.qibla.HeadingMath
+import id.mushafku.ui.formatAyatShareText
+import id.mushafku.ui.nextPlaybackTarget
+import id.mushafku.ui.toArabicDigits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -172,5 +176,33 @@ class PrayerAndQiblaTest {
         val picked = PrayerWidgetProvider.pickDailyHadith(quotes, epochDay = 7L)
         assertEquals("hadits", picked?.kind)
         assertEquals("Janganlah kamu marah.", picked?.text)
+    }
+
+    @Test
+    fun prayerOffsetShareTextArabicDigitsAndAutoNextWork() {
+        val jakarta = SavedLocation("Jakarta", -6.2088, 106.8456, "Asia/Jakarta")
+        val base = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 0)
+        val plus3 = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 3)
+        val clamped = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 99)
+        assertEquals(3L * 60_000L, plus3.prayers.getValue(PrayerSlot.SUBUH) - base.prayers.getValue(PrayerSlot.SUBUH))
+        assertEquals(3L * 60_000L, plus3.imsakMillis - base.imsakMillis)
+        assertEquals(10L * 60_000L, clamped.prayers.getValue(PrayerSlot.MAGHRIB) - base.prayers.getValue(PrayerSlot.MAGHRIB))
+
+        assertEquals("١٢٣", toArabicDigits(123))
+        val share = formatAyatShareText(
+            "Al-Fatihah",
+            1,
+            AyatItem(1, "بِسْمِ اللّٰهِ", "Bismillāh", "Dengan nama Allah"),
+        )
+        assertTrue(share.contains("QS. Al-Fatihah (1): 1"))
+        assertTrue(share.contains("Dengan nama Allah"))
+
+        val counts = mapOf(1 to 7, 2 to 286, 114 to 6)
+        assertEquals(1 to 2, nextPlaybackTarget("05:1:1", counts))
+        assertEquals(2 to 1, nextPlaybackTarget("05:1:7", counts))
+        assertNull(nextPlaybackTarget("05:114:6", counts))
+        assertEquals(2 to null, nextPlaybackTarget("05:1", counts))
+        assertNull(nextPlaybackTarget("05:114", counts))
+        assertNull(nextPlaybackTarget("invalid", counts))
     }
 }
