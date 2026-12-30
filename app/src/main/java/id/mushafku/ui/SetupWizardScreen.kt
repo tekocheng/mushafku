@@ -151,7 +151,7 @@ fun SetupWizardScreen(
     ) { granted ->
         notifGranted = granted
         if (!granted) {
-            onMessage("Izin notifikasi belum aktif. Anda tetap bisa mengaktifkannya nanti di Setelan HP.")
+            onMessage("Izin notifikasi belum aktif. Aktifkan kapan saja di Setelan.")
         }
     }
 
@@ -244,7 +244,7 @@ fun SetupWizardScreen(
                 )
 
                 3 -> {
-                    Text("Test Suara Adzan & Al-Qur'an", style = MaterialTheme.typography.titleLarge)
+                    Text("Uji Suara Adzan & Al-Qur'an", style = MaterialTheme.typography.titleLarge)
                     Text(
                         "Naikkan volume alarm dan media, lalu uji suara adzan dan murottal.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -351,7 +351,7 @@ private fun WizardWelcomeStep(
 ) {
     Text("Selamat datang di Mushafku", style = MaterialTheme.typography.titleLarge)
     Text(
-        "Teks 114 surat, terjemahan Indonesia, tafsir Kemenag, jadwal sholat, kompas kiblat, dan 2 suara adzan sudah siap dipakai offline.",
+        "114 surat, terjemahan, tafsir Kemenag RI, jadwal sholat, kiblat, dan 2 suara adzan siap offline.",
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -395,7 +395,7 @@ private fun WizardLocationStep(
 
     Text("Lokasi & Jadwal Sholat", style = MaterialTheme.typography.titleLarge)
     Text(
-        "Koordinat dipakai offline untuk menghitung waktu sholat Kemenag dan arah kiblat.",
+        "Koordinat menghitung jadwal sholat Kemenag RI dan arah kiblat secara offline.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -482,14 +482,14 @@ private fun WizardPermissionsStep(
     val extra = LocalExtraColors.current
     Text("Izin Notifikasi, Alarm & Baterai", style = MaterialTheme.typography.titleLarge)
     Text(
-        "Izin ini menjaga alarm adzan berbunyi tepat waktu dan menampilkan tombol Hentikan.",
+        "Aktifkan agar adzan berbunyi tepat waktu dan tombol Hentikan muncul di notifikasi.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
     PermissionCard(
         title = "Izin Notifikasi",
-        description = if (notifGranted) "Aktif" else "Diperlukan pada Android 13+ agar tombol Hentikan adzan muncul.",
+        description = if (notifGranted) "Aktif" else "Wajib di Android 13+ agar pengingat sholat dan tombol Hentikan tampil.",
         granted = notifGranted,
         actionLabel = "Izinkan Notifikasi",
         onAction = onRequestNotif,
@@ -497,7 +497,7 @@ private fun WizardPermissionsStep(
 
     PermissionCard(
         title = "Alarm Presisi",
-        description = if (exactAllowed) "Aktif" else "Diperlukan pada Android 12+ agar adzan tidak terlambat saat layar mati.",
+        description = if (exactAllowed) "Aktif" else "Wajib di Android 12+ agar waktu adzan tidak bergeser saat layar mati.",
         granted = exactAllowed,
         actionLabel = "Buka Setelan Alarm",
         onAction = onOpenExactSettings,
@@ -505,7 +505,7 @@ private fun WizardPermissionsStep(
 
     PermissionCard(
         title = "Baterai Latar Belakang",
-        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan berjalan di latar belakang agar adzan dan audio tidak dimatikan sistem.",
+        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan aplikasi berjalan di latar belakang agar sistem tidak menghentikan adzan dan audio.",
         granted = batteryAllowed,
         actionLabel = "Izinkan Baterai Tanpa Batas",
         onAction = onOpenBatterySettings,
@@ -537,7 +537,7 @@ private fun WizardPermissionsStep(
     }
     if (allAlarmsEnabled && !exactAllowed) {
         Text(
-            "Tanpa alarm presisi, sistem memakai mode hemat daya sehingga adzan bisa bergeser beberapa menit.",
+            "Tanpa alarm presisi, waktu adzan bisa bergeser beberapa menit.",
             style = MaterialTheme.typography.bodySmall,
             color = extra.onWarningContainer,
         )
@@ -629,14 +629,14 @@ fun AudioTestSection(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Suara Adzan (offline, volume alarm)", style = MaterialTheme.typography.titleMedium)
+                Text("Suara Adzan", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (adzanRunning) "Sedang memutar: ${adzanLabel ?: "Adzan"}" else "Putar adzan biasa atau Subuh untuk memastikan volume alarm dan tombol Hentikan bekerja.",
+                    if (adzanRunning) "Sedang memutar: ${adzanLabel ?: "Adzan"}" else "Putar lewat volume alarm untuk mengecek suara dan tombol Hentikan.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Biasa: ${regularMuazin.name} · Subuh: ${if (fajrMuazin.id == MuazinCatalog.FAJR_FOLLOW_REGULAR_ID) regularMuazin.name else fajrMuazin.name}",
+                    "Dzuhur–Isya: ${regularMuazin.name} · Subuh: ${if (fajrMuazin.id == MuazinCatalog.FAJR_FOLLOW_REGULAR_ID) regularMuazin.name else fajrMuazin.name}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )

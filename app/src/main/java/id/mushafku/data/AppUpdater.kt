@@ -118,6 +118,15 @@ object AppUpdater {
         return selectBestUpdate(listOf(release), current, channel)
     }
 
+    fun cleanReleaseNotes(raw: String?): String =
+        raw.orEmpty()
+            .lineSequence()
+            .map { it.trim() }
+            .filterNot { it.startsWith("**Full Changelog**") || it.startsWith("Full Changelog:") }
+            .joinToString("\n") { it.replace("**", "") }
+            .trim()
+            .take(600)
+
     fun selectBestUpdate(
         releases: List<GhRelease>,
         current: ParsedVersion,
@@ -139,7 +148,7 @@ object AppUpdater {
                 tagName = rel.tagName,
                 version = parsed,
                 isPrerelease = isPre,
-                notes = rel.body.orEmpty().trim().take(600),
+                notes = cleanReleaseNotes(rel.body),
                 htmlUrl = rel.htmlUrl,
                 apkName = apk.name,
                 apkUrl = apk.downloadUrl,

@@ -81,7 +81,7 @@ fun ImsakiyahView(
     Spacer(Modifier.height(10.dp))
 
     Text(
-        "Imsak, Subuh, dan Maghrib tampil langsung; geser tabel ke kiri untuk Dzuhur–Isya.",
+        "Geser tabel ke kiri untuk melihat Dzuhur, Ashar, dan Isya.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

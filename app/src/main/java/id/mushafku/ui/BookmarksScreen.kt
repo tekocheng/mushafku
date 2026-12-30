@@ -187,7 +187,7 @@ fun BookmarksScreen(
             title = { Text("Hapus audio $qariName?") },
             text = {
                 Text(
-                    "${stats.first} file (${AudioDownloader.formatBytes(stats.second)}) akan dihapus dari penyimpanan offline.",
+                    "Menghapus ${stats.first} file (${AudioDownloader.formatBytes(stats.second)}) dari penyimpanan offline.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },

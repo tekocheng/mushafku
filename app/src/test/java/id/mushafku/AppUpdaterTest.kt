@@ -124,6 +124,10 @@ class AppUpdaterTest {
         assertTrue(AppUpdater.shouldAutoCheck(0L, now, enabled = true))
         assertFalse(AppUpdater.shouldAutoCheck(now - 5L * 60L * 60L * 1000L, now, enabled = true))
         assertTrue(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS, now, enabled = true))
+        assertEquals(
+            "Perbaikan bug widget",
+            AppUpdater.cleanReleaseNotes("**Perbaikan** bug widget\n**Full Changelog**: https://github.com/x/y/compare/a...b"),
+        )
     }
 
     @Test

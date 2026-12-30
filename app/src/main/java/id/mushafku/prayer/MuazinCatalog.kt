@@ -29,19 +29,19 @@ object MuazinCatalog {
         MuazinInfo(
             id = "majed",
             name = "Majed al Hamathani",
-            note = "1,8 MB · perlu unduh",
+            note = "1,8 MB · belum diunduh",
             downloadUrl = "https://archive.org/download/adhan.notifications/Majed_al_Hamathani_Adhan.mp3",
         ),
         MuazinInfo(
             id = "ahmed",
             name = "Ahmed al Imadi",
-            note = "2,8 MB · perlu unduh",
+            note = "2,8 MB · belum diunduh",
             downloadUrl = "https://archive.org/download/adhan.notifications/Ahmed_al_Imadi_Adhan.mp3",
         ),
         MuazinInfo(
             id = "mokhtar",
             name = "Mokhtar Hadj Slimane",
-            note = "3,1 MB · perlu unduh",
+            note = "3,1 MB · belum diunduh",
             downloadUrl = "https://archive.org/download/adhan.notifications/Mokhtar_Hadj_Slimane_Adhan.mp3",
         ),
     )

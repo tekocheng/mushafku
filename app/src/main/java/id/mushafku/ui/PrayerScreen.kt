@@ -147,7 +147,7 @@ fun PrayerScreen(
         if (granted && pending != null) {
             onSetAlarmMode(pending.first, pending.second)
         } else if (!granted) {
-            onMessage("Izin notifikasi diperlukan untuk pengingat sholat.")
+            onMessage("Aktifkan izin notifikasi untuk menampilkan pengingat sholat.")
         }
     }
 
@@ -339,7 +339,7 @@ fun PrayerScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Alarm adzan bisa bergeser beberapa menit tanpa izin ini.",
+                            "Waktu adzan bisa bergeser beberapa menit tanpa izin alarm presisi.",
                             style = MaterialTheme.typography.bodySmall,
                             color = extra.onWarningContainer,
                         )

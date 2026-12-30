@@ -202,7 +202,7 @@ fun SurahListScreen(
         } else if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "Surat tidak ditemukan untuk \"$query\".",
+                    "Tidak ada surat yang cocok dengan \"$query\".",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
@@ -506,7 +506,7 @@ fun SurahReaderScreen(
                             )
                             Text(
                                 when {
-                                    downloadProgress != null -> "Unduh full ${(downloadProgress * 100).toInt()}%"
+                                    downloadProgress != null -> "Mengunduh full ${(downloadProgress * 100).toInt()}%"
                                     isDownloaded -> "Full offline"
                                     playback.mediaId == currentMediaId && playback.isBuffering -> "Memuat audio..."
                                     else -> "Full online"
@@ -648,7 +648,7 @@ fun SurahReaderScreen(
             title = { Text("Hapus audio per ayat?") },
             text = {
                 Text(
-                    "$ayahOfflineCount file audio ayat ${localSummary.namaLatin} akan dihapus dari perangkat.",
+                    "Menghapus $ayahOfflineCount file audio ayat ${localSummary.namaLatin} dari penyimpanan offline.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -701,7 +701,7 @@ fun SurahReaderScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "Sumber: Kementerian Agama RI (via EQuran.id)",
+                    "Kemenag RI via EQuran.id",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

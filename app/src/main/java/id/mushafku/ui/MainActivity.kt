@@ -263,7 +263,7 @@ private fun MushafkuApp(
                         override fun onPlayerError(error: PlaybackException) {
                             playback = playback.copy(isPlaying = false, isBuffering = false)
                             scope.launch {
-                                snackbar.showSnackbar("Gagal memutar audio. Periksa koneksi atau unduh dulu.")
+                                snackbar.showSnackbar("Gagal memutar audio. Periksa koneksi atau unduh untuk offline.")
                             }
                         }
                     }
@@ -321,7 +321,7 @@ private fun MushafkuApp(
                     store.lastUpdateCheckMillis = System.currentTimeMillis()
                     latestFoundUpdate = null
                     updateStatus = "Sudah versi terbaru (${channel.label})"
-                    if (manual) showMessage("Sudah menggunakan versi terbaru.")
+                    if (manual) showMessage("Versi Anda sudah terbaru.")
                 }
                 is UpdateCheckResult.Failed -> {
                     // Do not stamp lastUpdateCheckMillis on failure so auto-check retries once back online.
@@ -491,7 +491,7 @@ private fun MushafkuApp(
                 }
                 showMessage(
                     when {
-                        abortedOffline -> "Unduhan dihentikan setelah 3 gagal berurutan. Periksa koneksi."
+                        abortedOffline -> "Berhenti setelah 3 kali gagal berturut-turut. Periksa koneksi."
                         failed == 0 -> "Semua ayat ${surah.namaLatin} siap offline."
                         else -> "$done/$total ayat terunduh, $failed gagal."
                     },
@@ -506,7 +506,7 @@ private fun MushafkuApp(
 
     fun downloadSurah(surah: SurahSummary, qariId: String) {
         val url = surah.audioFull[qariId] ?: run {
-            showMessage("Tautan unduhan tidak ditemukan.")
+            showMessage("Tautan audio surat tidak tersedia.")
             return
         }
         startAudioDownload(
@@ -589,7 +589,7 @@ private fun MushafkuApp(
                         isGps = true,
                     ),
                 )
-                showMessage("Lokasi diperbarui dari GPS.")
+                showMessage("Lokasi diperbarui lewat GPS.")
                 onDone(true)
             } else {
                 showMessage("Lokasi GPS tidak tersedia. Pilih kota manual.")
@@ -982,7 +982,7 @@ private fun MushafkuApp(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Mengunduh & verifikasi SHA-256 (${(dlProgress * 100).toInt()}%)...",
+                            "Mengunduh dan memeriksa SHA-256 (${(dlProgress * 100).toInt()}%)...",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

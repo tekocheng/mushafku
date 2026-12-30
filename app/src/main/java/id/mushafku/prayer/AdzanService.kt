@@ -47,7 +47,7 @@ class AdzanService : Service() {
             startForeground(NOTIF_ID, notification)
         }
 
-        _activeLabel.value = if (isTest) "Test Adzan ${slot.label}" else "Waktu ${slot.label}"
+        _activeLabel.value = if (isTest) "Uji Adzan ${slot.label}" else "Waktu ${slot.label}"
         _isRunning.value = true
         QuranPlaybackService.pauseIfPlaying()
         acquireWakeLock()
@@ -131,9 +131,9 @@ class AdzanService : Service() {
     private fun buildNotification(slot: PrayerSlot, isTest: Boolean) =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_prayer)
-            .setContentTitle(if (isTest) "Test Adzan ${slot.label}" else "Waktu ${slot.label}")
+            .setContentTitle(if (isTest) "Uji Adzan ${slot.label}" else "Waktu ${slot.label}")
             .setContentText(
-                if (isTest) "Tekan Hentikan untuk mengakhiri uji suara" else "Adzan sedang berkumandang",
+                if (isTest) "Ketuk Hentikan untuk mengakhiri uji suara." else "Adzan sedang berkumandang.",
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

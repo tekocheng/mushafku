@@ -137,7 +137,7 @@ fun QiblaScreen(
     }
     val subline = when {
         delta == null -> String.format(Locale.ROOT, "Hadap %.0f° (%s) dari arah Utara.", qiblaDeg, qiblaCardinal)
-        aligned -> "Posisi HP sudah mengarah ke Ka'bah."
+        aligned -> "HP sudah mengarah ke Ka'bah."
         else -> "Putar perlahan sampai panah lurus ke atas."
     }
 

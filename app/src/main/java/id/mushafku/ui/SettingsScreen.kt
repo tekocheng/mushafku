@@ -172,7 +172,7 @@ fun SettingsScreen(
                     Triple(
                         SettingsSection.AUDIO_TEST,
                         R.drawable.ic_volume,
-                        "Adzan biasa, Subuh, dan murottal",
+                        "Adzan Dzuhur–Isya, Subuh, dan murottal",
                     ),
                     Triple(
                         SettingsSection.ABOUT,
@@ -432,7 +432,7 @@ private fun VoicesSettingsContent(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Pembaca Al-Qur'an (6 Qari)", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Berlaku untuk pemutaran full surat dan per ayat.",
+            "Dipakai untuk audio full surat dan per ayat.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -463,9 +463,9 @@ private fun VoicesSettingsContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Muazin Adzan Biasa (4 Pilihan)", style = MaterialTheme.typography.titleMedium)
+        Text("Muazin Dzuhur–Isya (4 Pilihan)", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Dipakai pada waktu Dzuhur, Ashar, Maghrib, dan Isya.",
+            "Dipakai pada Dzuhur, Ashar, Maghrib, dan Isya.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -616,7 +616,7 @@ private fun PermissionsSettingsContent() {
 
     PermissionCard(
         title = "Izin Notifikasi",
-        description = if (notifGranted) "Aktif" else "Diperlukan pada Android 13+ agar pengingat sholat dan tombol Hentikan adzan tampil.",
+        description = if (notifGranted) "Aktif" else "Wajib di Android 13+ agar pengingat sholat dan tombol Hentikan tampil.",
         granted = notifGranted,
         actionLabel = "Izinkan Notifikasi",
         onAction = {
@@ -628,7 +628,7 @@ private fun PermissionsSettingsContent() {
 
     PermissionCard(
         title = "Alarm Presisi",
-        description = if (exactAllowed) "Aktif" else "Diperlukan pada Android 12+ agar alarm sholat tidak bergeser saat layar mati.",
+        description = if (exactAllowed) "Aktif" else "Wajib di Android 12+ agar waktu adzan tidak bergeser saat layar mati.",
         granted = exactAllowed,
         actionLabel = "Buka Setelan Alarm",
         onAction = { openExactAlarmSettings(context) },
@@ -636,7 +636,7 @@ private fun PermissionsSettingsContent() {
 
     PermissionCard(
         title = "Baterai Latar Belakang",
-        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan berjalan di latar belakang agar alarm adzan dan audio tidak dimatikan sistem.",
+        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan aplikasi berjalan di latar belakang agar sistem tidak menghentikan adzan dan audio.",
         granted = batteryAllowed,
         actionLabel = "Izinkan Baterai Tanpa Batas",
         onAction = { openBatteryOptimizationSettings(context) },
