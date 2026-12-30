@@ -7,4 +7,5 @@
     <color name="widget_muted">#ADB5AE</color>
     <color name="widget_accent">#76C1A6</color>
     <color name="widget_accent_bg">#1B3B30</color>
+    <color name="widget_accent_text">#CDEBE0</color>
 </resources>

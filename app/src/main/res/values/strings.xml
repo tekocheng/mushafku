@@ -8,7 +8,10 @@
     <string name="action_stop_adzan">Hentikan</string>
     <string name="widget_prayer_desc">Jadwal 5 waktu sholat hari ini sesuai lokasi</string>
     <string name="widget_default_city">Jakarta</string>
-    <string name="widget_default_next">Subuh 04:06</string>
+    <string name="widget_default_hijri">21 Rajab 1448 H</string>
+    <string name="widget_default_next">Imsak 04:00</string>
+    <string name="widget_default_quote">“Janganlah kamu marah.”</string>
+    <string name="widget_default_quote_source">HR. Bukhari No. 6116 (kutipan matan)</string>
     <string name="widget_time_placeholder">--:--</string>
     <string name="prayer_subuh">Subuh</string>
     <string name="prayer_dzuhur">Dzuhur</string>

@@ -7,10 +7,14 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import id.mushafku.R
+import id.mushafku.data.DailyQuote
 import id.mushafku.data.UserStore
 import id.mushafku.ui.MainActivity
+import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.ZoneId
 
@@ -39,6 +43,18 @@ class PrayerWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_WIDGET_REFRESH = "id.mushafku.action.WIDGET_REFRESH"
+        private const val MAX_WIDGET_HADITH_CHARS = 130
+        private val json = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Selects a short daily hadith so 2-line widget text stays complete without mid-sentence truncation.
+         */
+        fun pickDailyHadith(quotes: List<DailyQuote>, epochDay: Long): DailyQuote? {
+            val pool = quotes.filter { it.kind == "hadits" && it.text.length <= MAX_WIDGET_HADITH_CHARS }
+                .ifEmpty { quotes.filter { it.kind == "hadits" } }
+            if (pool.isEmpty()) return null
+            return pool[Math.floorMod(epochDay.toInt(), pool.size)]
+        }
 
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
@@ -53,7 +69,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             val am = context.getSystemService(AlarmManager::class.java) ?: return
             val pi = refreshPendingIntent(context)
             am.cancel(pi)
-            // Non-exact RTC refresh updates the next-prayer chip even when adzan alarms are off.
+            // Non-exact RTC refresh updates the highlight, Hijri date, and hadith even when adzan alarms are off.
             am.set(AlarmManager.RTC, triggerAtMs + 5_000L, pi)
         }
 
@@ -65,6 +81,13 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+        private fun loadDailyHadith(context: Context, epochDay: Long): DailyQuote? =
+            runCatching {
+                val raw = context.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
+                val quotes = json.decodeFromString<List<DailyQuote>>(raw)
+                pickDailyHadith(quotes, epochDay)
+            }.getOrNull()
+
         private fun buildViewsAndNextBoundary(context: Context): Pair<RemoteViews, Long> {
             val location = UserStore(context).savedLocation
             val now = System.currentTimeMillis()
@@ -72,6 +95,8 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
             val schedule = PrayerCalculator.calculate(location, today)
             val next = PrayerCalculator.nextPrayer(location, now)
+            val hijri = IslamicCalendar.toHijri(today)
+            val hadith = loadDailyHadith(context, today.toEpochDay())
 
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -83,18 +108,45 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+            val normalText = ContextCompat.getColor(context, R.color.widget_text)
+            val mutedText = ContextCompat.getColor(context, R.color.widget_muted)
+            val accentText = ContextCompat.getColor(context, R.color.widget_accent_text)
+
+            val slots = listOf(
+                Triple(PrayerSlot.SUBUH, R.id.col_subuh, R.id.lbl_subuh to R.id.time_subuh),
+                Triple(PrayerSlot.DZUHUR, R.id.col_dzuhur, R.id.lbl_dzuhur to R.id.time_dzuhur),
+                Triple(PrayerSlot.ASHAR, R.id.col_ashar, R.id.lbl_ashar to R.id.time_ashar),
+                Triple(PrayerSlot.MAGHRIB, R.id.col_maghrib, R.id.lbl_maghrib to R.id.time_maghrib),
+                Triple(PrayerSlot.ISYA, R.id.col_isya, R.id.lbl_isya to R.id.time_isya),
+            )
+
             val views = RemoteViews(context.packageName, R.layout.widget_prayer).apply {
                 setOnClickPendingIntent(R.id.widget_root, pending)
                 setTextViewText(R.id.widget_location, location.shortLabel())
-                setTextViewText(
-                    R.id.widget_next,
-                    "${next.slot.label} ${schedule.formatTime(next.epochMillis)}",
-                )
-                setTextViewText(R.id.time_subuh, schedule.formatTime(schedule.prayers.getValue(PrayerSlot.SUBUH)))
-                setTextViewText(R.id.time_dzuhur, schedule.formatTime(schedule.prayers.getValue(PrayerSlot.DZUHUR)))
-                setTextViewText(R.id.time_ashar, schedule.formatTime(schedule.prayers.getValue(PrayerSlot.ASHAR)))
-                setTextViewText(R.id.time_maghrib, schedule.formatTime(schedule.prayers.getValue(PrayerSlot.MAGHRIB)))
-                setTextViewText(R.id.time_isya, schedule.formatTime(schedule.prayers.getValue(PrayerSlot.ISYA)))
+                setTextViewText(R.id.widget_hijri, hijri.format())
+                // Surface Imsak here so it does not duplicate the highlighted next-prayer column below.
+                setTextViewText(R.id.widget_next, "Imsak ${schedule.formatTime(schedule.imsakMillis)}")
+
+                slots.forEach { (slot, colId, textIds) ->
+                    val (lblId, timeId) = textIds
+                    val isNext = slot == next.slot
+                    setTextViewText(timeId, schedule.formatTime(schedule.prayers.getValue(slot)))
+                    setInt(colId, "setBackgroundResource", if (isNext) R.drawable.widget_chip_bg else 0)
+                    setTextColor(lblId, if (isNext) accentText else mutedText)
+                    setTextColor(timeId, if (isNext) accentText else normalText)
+                }
+
+                if (hadith != null) {
+                    setViewVisibility(R.id.widget_divider, View.VISIBLE)
+                    setViewVisibility(R.id.widget_quote, View.VISIBLE)
+                    setViewVisibility(R.id.widget_quote_source, View.VISIBLE)
+                    setTextViewText(R.id.widget_quote, "“${hadith.text.trimEnd('.')}”")
+                    setTextViewText(R.id.widget_quote_source, hadith.source)
+                } else {
+                    setViewVisibility(R.id.widget_divider, View.GONE)
+                    setViewVisibility(R.id.widget_quote, View.GONE)
+                    setViewVisibility(R.id.widget_quote_source, View.GONE)
+                }
             }
             return views to next.epochMillis
         }

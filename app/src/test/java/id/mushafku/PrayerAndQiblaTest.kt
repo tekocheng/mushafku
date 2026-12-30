@@ -1,5 +1,6 @@
 package id.mushafku
 
+import id.mushafku.data.DailyQuote
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.UserStore
 import id.mushafku.prayer.IslamicCalendar
@@ -8,6 +9,7 @@ import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
+import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.qibla.HeadingMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -152,5 +154,14 @@ class PrayerAndQiblaTest {
         assertEquals(events.map { it.startDate }, events.map { it.startDate }.sorted())
         assertEquals("Lokasi GPS", SavedLocation("GPS (-6.209, 106.846)", -6.209, 106.846, "Asia/Jakarta", isGps = true).shortLabel())
         assertEquals("Jakarta", jakarta.shortLabel())
+
+        val quotes = listOf(
+            DailyQuote("ayat", "Ayat pendek", "QS. X"),
+            DailyQuote("hadits", "Janganlah kamu marah.", "HR. Bukhari No. 6116"),
+            DailyQuote("hadits", "x".repeat(200), "HR. Bukhari Panjang"),
+        )
+        val picked = PrayerWidgetProvider.pickDailyHadith(quotes, epochDay = 7L)
+        assertEquals("hadits", picked?.kind)
+        assertEquals("Janganlah kamu marah.", picked?.text)
     }
 }
