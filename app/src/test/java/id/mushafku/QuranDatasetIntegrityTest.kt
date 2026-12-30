@@ -1,5 +1,6 @@
 package id.mushafku
 
+import id.mushafku.data.DailyQuote
 import id.mushafku.data.SurahDetail
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.SurahTafsir
@@ -53,5 +54,11 @@ class QuranDatasetIntegrityTest {
         }
         assertEquals(6236, totalAyat)
         assertEquals(6236, totalTafsir)
+
+        val quotesFile = File(root.parentFile, "daily_quotes.json")
+        assertTrue("Missing assets/daily_quotes.json", quotesFile.isFile)
+        val quotes = json.decodeFromString<List<DailyQuote>>(quotesFile.readText())
+        assertTrue("Expected at least 10 daily quotes", quotes.size >= 10)
+        assertTrue(quotes.all { it.text.isNotBlank() && it.source.isNotBlank() })
     }
 }

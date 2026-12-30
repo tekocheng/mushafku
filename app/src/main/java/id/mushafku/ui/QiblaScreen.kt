@@ -238,7 +238,7 @@ fun QiblaScreen(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "Jauhkan perangkat dari casing magnet atau benda logam agar pembacaan tetap akurat.",
+            "Jauhkan HP dari casing magnet atau logam agar arah kompas stabil.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

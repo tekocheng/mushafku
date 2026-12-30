@@ -66,6 +66,7 @@ import id.mushafku.data.AudioDownloader
 import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.CityPreset
+import id.mushafku.data.DailyQuote
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SavedLocation
@@ -78,7 +79,9 @@ import java.io.File
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
+import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.ui.theme.MushafkuTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
@@ -141,6 +144,7 @@ private fun MushafkuApp(
     var openSurah by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
     var surahIndex by remember { mutableStateOf<List<SurahSummary>>(emptyList()) }
     var cities by remember { mutableStateOf<List<CityPreset>>(emptyList()) }
+    var dailyQuotes by remember { mutableStateOf<List<DailyQuote>>(emptyList()) }
     var indexError by remember { mutableStateOf<String?>(null) }
 
     var selectedQariId by remember { mutableStateOf(store.selectedQariId) }
@@ -150,6 +154,8 @@ private fun MushafkuApp(
     var enabledAlarms by remember { mutableStateOf(store.enabledAlarms) }
     var audioRevision by remember { mutableIntStateOf(0) }
     val downloadProgress = remember { mutableStateMapOf<String, Float>() }
+    val batchAyahStatus = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
+    val batchJobs = remember { mutableMapOf<String, Job>() }
 
     var updateChannel by remember { mutableStateOf(store.updateChannel) }
     var autoCheckUpdate by remember { mutableStateOf(store.autoCheckUpdate) }
@@ -209,6 +215,7 @@ private fun MushafkuApp(
         runCatching {
             surahIndex = repo.getIndex()
             cities = repo.getCities()
+            dailyQuotes = repo.getDailyQuotes()
         }.onFailure {
             indexError = "Gagal memuat data Al-Qur'an lokal: ${it.message}"
         }
@@ -257,7 +264,7 @@ private fun MushafkuApp(
 
     fun playOrToggle(surah: SurahSummary, qariId: String) {
         val mc = controller ?: run {
-            showMessage("Pemutar audio belum siap, coba lagi sebentar.")
+            showMessage("Pemutar audio sedang dimuat. Coba lagi sebentar.")
             return
         }
         val mediaId = "$qariId:${surah.nomor}"
@@ -287,6 +294,107 @@ private fun MushafkuApp(
         mc.setMediaItem(item)
         mc.prepare()
         mc.play()
+    }
+
+    fun playOrToggleAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
+        val mc = controller ?: run {
+            showMessage("Pemutar audio sedang dimuat. Coba lagi sebentar.")
+            return
+        }
+        val mediaId = "$qariId:${surah.nomor}:$ayatNumber"
+        if (mc.currentMediaItem?.mediaId == mediaId) {
+            if (mc.isPlaying) mc.pause() else mc.play()
+            return
+        }
+        val localFile = downloader.localAyahFile(qariId, surah.nomor, ayatNumber)
+        val uri = if (localFile.isFile && localFile.length() > 0L) {
+            localFile.toURI().toString()
+        } else {
+            val fullUrl = surah.audioFull[qariId]
+            fullUrl?.let { QariCatalog.ayahAudioUrl(it, surah.nomor, ayatNumber) } ?: run {
+                showMessage("Audio ayat tidak tersedia untuk qari ini.")
+                return
+            }
+        }
+        val item = MediaItem.Builder()
+            .setMediaId(mediaId)
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("${surah.namaLatin} · Ayat $ayatNumber")
+                    .setArtist(QariCatalog.byId(qariId).name)
+                    .build(),
+            )
+            .build()
+        mc.setMediaItem(item)
+        mc.prepare()
+        mc.play()
+    }
+
+    fun downloadAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
+        val key = "$qariId:${surah.nomor}:$ayatNumber"
+        if (downloadProgress.containsKey(key)) return
+        val fullUrl = surah.audioFull[qariId]
+        val url = fullUrl?.let { QariCatalog.ayahAudioUrl(it, surah.nomor, ayatNumber) } ?: run {
+            showMessage("Tautan audio ayat tidak tersedia.")
+            return
+        }
+        downloadProgress[key] = 0f
+        scope.launch {
+            val result = downloader.downloadAyah(qariId, surah.nomor, ayatNumber, url) { p ->
+                scope.launch {
+                    if (downloadProgress.containsKey(key)) downloadProgress[key] = p
+                }
+            }
+            downloadProgress.remove(key)
+            result.onSuccess {
+                audioRevision++
+            }.onFailure { err ->
+                showMessage("Unduhan ayat $ayatNumber gagal: ${err.message ?: "kesalahan jaringan"}")
+            }
+        }
+    }
+
+    fun toggleBatchAyahs(surah: SurahSummary, qariId: String) {
+        val key = "$qariId:${surah.nomor}"
+        val active = batchJobs.remove(key)
+        if (active != null) {
+            active.cancel()
+            batchAyahStatus.remove(key)
+            showMessage("Unduhan per ayat dibatalkan.")
+            return
+        }
+        val fullUrl = surah.audioFull[qariId] ?: run {
+            showMessage("Tautan audio surat tidak tersedia.")
+            return
+        }
+        val total = surah.jumlahAyat
+        var done = downloader.downloadedAyahCount(qariId, surah.nomor)
+        batchAyahStatus[key] = done to total
+        batchJobs[key] = scope.launch {
+            var failed = 0
+            try {
+                for (ayat in 1..total) {
+                    if (downloader.isAyahDownloaded(qariId, surah.nomor, ayat)) continue
+                    val url = QariCatalog.ayahAudioUrl(fullUrl, surah.nomor, ayat) ?: continue
+                    val res = downloader.downloadAyah(qariId, surah.nomor, ayat, url) {}
+                    if (res.isSuccess) {
+                        done++
+                        audioRevision++
+                        batchAyahStatus[key] = done to total
+                    } else {
+                        failed++
+                    }
+                }
+                showMessage(
+                    if (failed == 0) "Semua ayat ${surah.namaLatin} siap offline."
+                    else "$done/$total ayat terunduh, $failed gagal.",
+                )
+            } finally {
+                batchJobs.remove(key)
+                batchAyahStatus.remove(key)
+            }
+        }
     }
 
     fun downloadSurah(surah: SurahSummary, qariId: String) {
@@ -319,6 +427,7 @@ private fun MushafkuApp(
         if (enabledAlarms.isNotEmpty()) {
             PrayerScheduler.rescheduleAll(context)
         }
+        PrayerWidgetProvider.updateAll(context)
     }
 
     fun fetchGpsLocation(onDone: (Boolean) -> Unit) {
@@ -452,6 +561,8 @@ private fun MushafkuApp(
                     bookmarks = bookmarks,
                     playback = playback,
                     downloadProgress = downloadProgress["$selectedQariId:${currentSurahTarget.first}"],
+                    ayahDownloadProgress = downloadProgress,
+                    batchAyahStatus = batchAyahStatus["$selectedQariId:${currentSurahTarget.first}"],
                     onBack = { openSurah = null },
                     onSelectQari = { id ->
                         selectedQariId = id
@@ -463,7 +574,22 @@ private fun MushafkuApp(
                         if (playback.mediaId == "$selectedQariId:${s.nomor}") controller?.stop()
                         downloader.deleteSurah(selectedQariId, s.nomor)
                         audioRevision++
-                        showMessage("Audio ${s.namaLatin} dihapus.")
+                        showMessage("Audio full ${s.namaLatin} dihapus.")
+                    },
+                    onPlayAyahToggle = { s, a -> playOrToggleAyah(s, a, selectedQariId) },
+                    onDownloadAyah = { s, a -> downloadAyah(s, a, selectedQariId) },
+                    onDeleteAyah = { s, a ->
+                        if (playback.mediaId == "$selectedQariId:${s.nomor}:$a") controller?.stop()
+                        downloader.deleteAyah(selectedQariId, s.nomor, a)
+                        audioRevision++
+                        showMessage("Audio ayat $a dihapus.")
+                    },
+                    onToggleBatchAyahs = { s -> toggleBatchAyahs(s, selectedQariId) },
+                    onDeleteAllAyahs = { s ->
+                        if (playback.mediaId?.startsWith("$selectedQariId:${s.nomor}:") == true) controller?.stop()
+                        downloader.deleteSurahAyahs(selectedQariId, s.nomor)
+                        audioRevision++
+                        showMessage("Audio per ayat ${s.namaLatin} dihapus.")
                     },
                     onToggleBookmark = { entry ->
                         val existed = bookmarks.any { it.surah == entry.surah && it.ayat == entry.ayat }
@@ -479,6 +605,7 @@ private fun MushafkuApp(
                 when (activeTab) {
                     AppTab.QURAN -> SurahListScreen(
                         surahs = surahIndex,
+                        dailyQuotes = dailyQuotes,
                         error = indexError,
                         lastRead = lastRead,
                         downloader = downloader,
@@ -662,7 +789,7 @@ private fun MushafkuApp(
 
 private fun launchApkInstaller(context: Context, apkFile: File, onMessage: (String) -> Unit) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-        onMessage("Aktifkan izin 'Instal aplikasi tidak dikenal' lalu ulangi.")
+        onMessage("Izinkan 'Instal aplikasi tidak dikenal' di Setelan, lalu ketuk Unduh & Pasang lagi.")
         val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
             data = Uri.parse("package:${context.packageName}")
         }

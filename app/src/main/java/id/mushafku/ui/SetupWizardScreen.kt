@@ -236,7 +236,7 @@ fun SetupWizardScreen(
                 3 -> {
                     Text("Test Suara Adzan & Al-Qur'an", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Pastikan volume alarm dan media cukup besar, lalu uji adzan serta murottal sebelum mulai memakai aplikasi.",
+                        "Naikkan volume alarm dan media, lalu uji suara adzan dan murottal.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -650,7 +650,7 @@ fun AudioTestSection(
             Column {
                 Text("Suara Adzan (offline, volume alarm)", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (adzanRunning) "Sedang memutar: ${adzanLabel ?: "Adzan"}" else "Uji adzan biasa dan adzan Subuh beserta notifikasi Hentikan.",
+                    if (adzanRunning) "Sedang memutar: ${adzanLabel ?: "Adzan"}" else "Putar adzan biasa atau Subuh untuk memastikan volume alarm dan tombol Hentikan bekerja.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

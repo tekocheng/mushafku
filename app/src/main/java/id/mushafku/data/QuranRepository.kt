@@ -16,6 +16,9 @@ class QuranRepository(context: Context) {
     @Volatile
     private var cachedCities: List<CityPreset>? = null
 
+    @Volatile
+    private var cachedQuotes: List<DailyQuote>? = null
+
     private val surahCache = object : LinkedHashMap<Int, SurahDetail>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, SurahDetail>?): Boolean = size > 3
     }
@@ -54,5 +57,11 @@ class QuranRepository(context: Context) {
         cachedCities?.let { return@withContext it }
         val text = appContext.assets.open("cities.json").bufferedReader().use { it.readText() }
         json.decodeFromString<List<CityPreset>>(text).also { cachedCities = it }
+    }
+
+    suspend fun getDailyQuotes(): List<DailyQuote> = withContext(Dispatchers.IO) {
+        cachedQuotes?.let { return@withContext it }
+        val text = appContext.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
+        json.decodeFromString<List<DailyQuote>>(text).also { cachedQuotes = it }
     }
 }

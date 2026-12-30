@@ -1,5 +1,7 @@
 package id.mushafku.data
 
+import java.util.Locale
+
 data class QariInfo(
     val id: String,
     val name: String,
@@ -21,4 +23,15 @@ object QariCatalog {
     const val DEFAULT_ID = "05"
 
     fun byId(id: String): QariInfo = all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT_ID }
+
+    /**
+     * Derives the per-ayah URL from EQuran.id's verified pattern:
+     * https://cdn.equran.id/audio-full/{slug}/{SSS}.mp3 -> .../audio-partial/{slug}/{SSS}{AAA}.mp3
+     */
+    fun ayahAudioUrl(audioFullUrl: String, surahNumber: Int, ayatNumber: Int): String? {
+        if (!audioFullUrl.startsWith("https://") || !audioFullUrl.contains("/audio-full/")) return null
+        val base = audioFullUrl.substringBeforeLast('/').replace("/audio-full/", "/audio-partial/")
+        val file = String.format(Locale.ROOT, "%03d%03d.mp3", surahNumber, ayatNumber)
+        return "$base/$file"
+    }
 }

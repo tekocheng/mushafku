@@ -60,6 +60,7 @@ import id.mushafku.R
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.AyatItem
 import id.mushafku.data.BookmarkEntry
+import id.mushafku.data.DailyQuote
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SurahDetail
@@ -67,10 +68,12 @@ import id.mushafku.data.SurahSummary
 import id.mushafku.data.SurahTafsir
 import id.mushafku.ui.theme.AmiriFontFamily
 import id.mushafku.ui.theme.LocalExtraColors
+import java.time.LocalDate
 
 @Composable
 fun SurahListScreen(
     surahs: List<SurahSummary>,
+    dailyQuotes: List<DailyQuote>,
     error: String?,
     lastRead: Pair<Int, Int>?,
     downloader: AudioDownloader,
@@ -138,6 +141,17 @@ fun SurahListScreen(
                     Text(error, color = extra.onWarningContainer, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+        }
+
+        if (dailyQuotes.isNotEmpty() && query.isBlank()) {
+            val todayQuote = remember(dailyQuotes) {
+                val idx = Math.floorMod(LocalDate.now().toEpochDay().toInt(), dailyQuotes.size)
+                dailyQuotes[idx]
+            }
+            DailyQuoteCard(
+                quote = todayQuote,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
 
         if (lastRead != null && query.isBlank()) {
@@ -268,6 +282,54 @@ fun SurahListScreen(
     }
 }
 
+@Composable
+private fun DailyQuoteCard(
+    quote: DailyQuote,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                if (quote.kind == "ayat") "Ayat Hari Ini" else "Hadits Hari Ini",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (quote.arab.isNotBlank()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Text(
+                        quote.arab,
+                        modifier = Modifier.fillMaxWidth(),
+                        fontFamily = AmiriFontFamily,
+                        fontSize = 19.sp,
+                        lineHeight = 36.sp,
+                        textAlign = TextAlign.Right,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text(
+                quote.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                quote.source,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SurahReaderScreen(
@@ -281,11 +343,18 @@ fun SurahReaderScreen(
     bookmarks: List<BookmarkEntry>,
     playback: PlaybackState,
     downloadProgress: Float?,
+    ayahDownloadProgress: Map<String, Float>,
+    batchAyahStatus: Pair<Int, Int>?,
     onBack: () -> Unit,
     onSelectQari: (String) -> Unit,
     onPlayToggle: (SurahSummary) -> Unit,
     onDownload: (SurahSummary) -> Unit,
     onDeleteAudio: (SurahSummary) -> Unit,
+    onPlayAyahToggle: (SurahSummary, Int) -> Unit,
+    onDownloadAyah: (SurahSummary, Int) -> Unit,
+    onDeleteAyah: (SurahSummary, Int) -> Unit,
+    onToggleBatchAyahs: (SurahSummary) -> Unit,
+    onDeleteAllAyahs: (SurahSummary) -> Unit,
     onToggleBookmark: (BookmarkEntry) -> Unit,
     onMarkLastRead: (Int, Int) -> Unit,
 ) {
@@ -320,6 +389,9 @@ fun SurahReaderScreen(
     val isThisPlaying = playback.mediaId == currentMediaId && playback.isPlaying
     val isDownloaded = remember(surahNumber, selectedQariId, audioRevision) {
         downloader.isDownloaded(selectedQariId, surahNumber)
+    }
+    val ayahOfflineCount = remember(surahNumber, selectedQariId, audioRevision) {
+        downloader.downloadedAyahCount(selectedQariId, surahNumber)
     }
     val localSummary = summary ?: detail?.let {
         SurahSummary(it.nomor, it.nama, it.namaLatin, it.jumlahAyat, it.tempatTurun, it.arti, it.audioFull)
@@ -386,10 +458,10 @@ fun SurahReaderScreen(
                             )
                             Text(
                                 when {
-                                    downloadProgress != null -> "Mengunduh ${(downloadProgress * 100).toInt()}%"
-                                    isDownloaded -> "Offline · Ketuk ganti qari"
-                                    playback.mediaId == currentMediaId && playback.isBuffering -> "Memuat stream..."
-                                    else -> "Online · Ketuk ganti qari"
+                                    downloadProgress != null -> "Unduh full ${(downloadProgress * 100).toInt()}%"
+                                    isDownloaded -> "Full offline · Ketuk ganti qari"
+                                    playback.mediaId == currentMediaId && playback.isBuffering -> "Memuat audio..."
+                                    else -> "Full online · Ketuk ganti qari"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -420,6 +492,44 @@ fun SurahReaderScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    HorizontalDivider(color = extra.divider)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            if (batchAyahStatus != null) {
+                                "Mengunduh per ayat ${batchAyahStatus.first}/${batchAyahStatus.second}"
+                            } else {
+                                "Per ayat: $ayahOfflineCount/${localSummary.jumlahAyat} offline"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row {
+                            if (ayahOfflineCount > 0 && batchAyahStatus == null) {
+                                TextButton(onClick = { onDeleteAllAyahs(localSummary) }) {
+                                    Text("Hapus ayat", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (batchAyahStatus != null || ayahOfflineCount < localSummary.jumlahAyat) {
+                                TextButton(onClick = { onToggleBatchAyahs(localSummary) }) {
+                                    Text(if (batchAyahStatus != null) "Batalkan" else "Unduh semua ayat")
+                                }
+                            }
+                        }
+                    }
+                    if (batchAyahStatus != null && batchAyahStatus.second > 0) {
+                        LinearProgressIndicator(
+                            progress = { batchAyahStatus.first.toFloat() / batchAyahStatus.second.toFloat() },
+                            modifier = Modifier.fillMaxWidth().height(2.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = extra.divider)
@@ -440,11 +550,22 @@ fun SurahReaderScreen(
             ) {
                 items(loaded.ayat, key = { it.nomorAyat }) { ayat ->
                     val bookmarked = bookmarks.any { it.surah == surahNumber && it.ayat == ayat.nomorAyat }
+                    val ayahKey = "$selectedQariId:$surahNumber:${ayat.nomorAyat}"
+                    val ayahOffline = remember(ayahKey, audioRevision) {
+                        downloader.isAyahDownloaded(selectedQariId, surahNumber, ayat.nomorAyat)
+                    }
+                    val ayahPlaying = playback.mediaId == ayahKey && playback.isPlaying
                     AyatRow(
                         surahName = loaded.namaLatin,
                         surahNumber = surahNumber,
                         ayat = ayat,
                         bookmarked = bookmarked,
+                        ayahOffline = ayahOffline,
+                        ayahPlaying = ayahPlaying,
+                        ayahProgress = ayahDownloadProgress[ayahKey],
+                        onPlayAyah = { localSummary?.let { onPlayAyahToggle(it, ayat.nomorAyat) } },
+                        onDownloadAyah = { localSummary?.let { onDownloadAyah(it, ayat.nomorAyat) } },
+                        onDeleteAyah = { localSummary?.let { onDeleteAyah(it, ayat.nomorAyat) } },
                         onOpenTafsir = {
                             onMarkLastRead(surahNumber, ayat.nomorAyat)
                             tafsirAyat = ayat.nomorAyat
@@ -550,6 +671,12 @@ private fun AyatRow(
     surahNumber: Int,
     ayat: AyatItem,
     bookmarked: Boolean,
+    ayahOffline: Boolean,
+    ayahPlaying: Boolean,
+    ayahProgress: Float?,
+    onPlayAyah: () -> Unit,
+    onDownloadAyah: () -> Unit,
+    onDeleteAyah: () -> Unit,
     onOpenTafsir: () -> Unit,
     onToggleBookmark: () -> Unit,
 ) {
@@ -575,20 +702,50 @@ private fun AyatRow(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Row {
-                OutlinedButton(
-                    onClick = onOpenTafsir,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(48.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onPlayAyah) {
+                    Icon(
+                        painter = painterResource(if (ayahPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                        contentDescription = if (ayahPlaying) {
+                            "Jeda ayat ${ayat.nomorAyat}"
+                        } else {
+                            "Putar ayat ${ayat.nomorAyat}"
+                        },
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (ayahProgress != null) {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            progress = { ayahProgress },
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else if (ayahOffline) {
+                    IconButton(onClick = onDeleteAyah) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = "Audio ayat ${ayat.nomorAyat} tersedia offline, ketuk untuk hapus",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onDownloadAyah) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = "Unduh audio ayat ${ayat.nomorAyat}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenTafsir) {
                     Icon(
                         painterResource(R.drawable.ic_tafsir),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        contentDescription = "Tafsir $surahName ayat ${ayat.nomorAyat}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Tafsir", style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(onClick = onToggleBookmark) {
                     Icon(

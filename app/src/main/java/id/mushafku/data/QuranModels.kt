@@ -72,3 +72,11 @@ data class BookmarkEntry(
     val previewArab: String,
     val savedAtMillis: Long,
 )
+
+@Serializable
+data class DailyQuote(
+    val kind: String,
+    val arab: String = "",
+    val text: String,
+    val source: String,
+)

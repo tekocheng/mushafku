@@ -1,8 +1,10 @@
 package id.mushafku
 
 import id.mushafku.data.AudioDownloader
+import id.mushafku.data.QariCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -10,6 +12,17 @@ import java.io.File
 import java.nio.file.Files
 
 class AudioDownloaderTest {
+    @Test
+    fun derivesPerAyahUrlFromEquranFullUrl() {
+        val full = "https://cdn.equran.id/audio-full/Misyari-Rasyid-Al-Afasi/002.mp3"
+        assertEquals(
+            "https://cdn.equran.id/audio-partial/Misyari-Rasyid-Al-Afasi/002255.mp3",
+            QariCatalog.ayahAudioUrl(full, 2, 255),
+        )
+        assertNull(QariCatalog.ayahAudioUrl("http://insecure/audio-full/x/001.mp3", 1, 1))
+        assertNull(QariCatalog.ayahAudioUrl("https://cdn.equran.id/other/001.mp3", 1, 1))
+    }
+
     @Test
     fun interruptedDownloadLeavesPartFileAndNeverCreatesMp3() {
         val dir = Files.createTempDirectory("mushafku-dl-test").toFile()

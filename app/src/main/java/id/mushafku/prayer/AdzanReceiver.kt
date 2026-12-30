@@ -17,6 +17,7 @@ class AdzanReceiver : BroadcastReceiver() {
                 ContextCompat.startForegroundService(context, svcIntent)
                 // Schedule the next occurrence immediately so daily alarms never drop.
                 PrayerScheduler.rescheduleAll(context)
+                PrayerWidgetProvider.updateAll(context)
             }
 
             PrayerScheduler.ACTION_STOP_ADZAN -> {
@@ -29,6 +30,7 @@ class AdzanReceiver : BroadcastReceiver() {
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
             -> {
                 PrayerScheduler.rescheduleAll(context)
+                PrayerWidgetProvider.updateAll(context)
             }
         }
     }

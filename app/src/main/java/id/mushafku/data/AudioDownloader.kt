@@ -19,23 +19,38 @@ class AudioDownloader(context: Context) {
     fun localFile(qariId: String, surahNumber: Int): File =
         fileFor(audioRoot, qariId, surahNumber)
 
+    fun localAyahFile(qariId: String, surahNumber: Int, ayatNumber: Int): File =
+        ayahFileFor(audioRoot, qariId, surahNumber, ayatNumber)
+
     fun isDownloaded(qariId: String, surahNumber: Int): Boolean {
         val f = localFile(qariId, surahNumber)
         return f.isFile && f.length() > 0L
     }
 
+    fun isAyahDownloaded(qariId: String, surahNumber: Int, ayatNumber: Int): Boolean {
+        val f = localAyahFile(qariId, surahNumber, ayatNumber)
+        return f.isFile && f.length() > 0L
+    }
+
+    fun downloadedAyahCount(qariId: String, surahNumber: Int): Int {
+        val dir = ayahDirFor(audioRoot, qariId, surahNumber)
+        if (!dir.isDirectory) return 0
+        return dir.listFiles()?.count { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L } ?: 0
+    }
+
     fun downloadedBytesForQari(qariId: String): Long {
-        val dir = File(audioRoot, qariId)
+        val dir = File(audioRoot, safeQari(qariId))
         if (!dir.isDirectory) return 0L
-        return dir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".mp3") }
-            ?.sumOf { it.length() } ?: 0L
+        return dir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".mp3") }
+            .sumOf { it.length() }
     }
 
     fun downloadedCountForQari(qariId: String): Int {
-        val dir = File(audioRoot, qariId)
+        val dir = File(audioRoot, safeQari(qariId))
         if (!dir.isDirectory) return 0
-        return dir.listFiles()?.count { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L } ?: 0
+        return dir.walkTopDown()
+            .count { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L }
     }
 
     fun deleteSurah(qariId: String, surahNumber: Int): Boolean {
@@ -45,8 +60,20 @@ class AudioDownloader(context: Context) {
         return !target.exists() || target.delete()
     }
 
+    fun deleteAyah(qariId: String, surahNumber: Int, ayatNumber: Int): Boolean {
+        val target = localAyahFile(qariId, surahNumber, ayatNumber)
+        val part = File(target.parentFile, "${target.name}.part")
+        part.delete()
+        return !target.exists() || target.delete()
+    }
+
+    fun deleteSurahAyahs(qariId: String, surahNumber: Int): Boolean {
+        val dir = ayahDirFor(audioRoot, qariId, surahNumber)
+        return !dir.exists() || dir.deleteRecursively()
+    }
+
     fun deleteQari(qariId: String): Boolean {
-        val dir = File(audioRoot, qariId)
+        val dir = File(audioRoot, safeQari(qariId))
         return !dir.exists() || dir.deleteRecursively()
     }
 
@@ -55,10 +82,23 @@ class AudioDownloader(context: Context) {
         surahNumber: Int,
         httpsUrl: String,
         onProgress: (Float) -> Unit,
+    ): Result<File> = downloadToTarget(localFile(qariId, surahNumber), httpsUrl, onProgress)
+
+    suspend fun downloadAyah(
+        qariId: String,
+        surahNumber: Int,
+        ayatNumber: Int,
+        httpsUrl: String,
+        onProgress: (Float) -> Unit,
+    ): Result<File> = downloadToTarget(localAyahFile(qariId, surahNumber, ayatNumber), httpsUrl, onProgress)
+
+    private suspend fun downloadToTarget(
+        target: File,
+        httpsUrl: String,
+        onProgress: (Float) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             require(httpsUrl.startsWith("https://")) { "URL audio harus HTTPS" }
-            val target = localFile(qariId, surahNumber)
             if (target.isFile && target.length() > 0L) {
                 onProgress(1f)
                 return@runCatching target
@@ -68,7 +108,7 @@ class AudioDownloader(context: Context) {
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Mushafku/0.1")
+                    setRequestProperty("User-Agent", "Mushafku/0.2")
                 }
                 try {
                     val code = conn.responseCode
@@ -96,16 +136,30 @@ class AudioDownloader(context: Context) {
                     conn.disconnect()
                 }
             }
+        }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
         }
     }
 
     companion object {
         const val MAX_CONCURRENT_DOWNLOADS = 2
 
+        private fun safeQari(qariId: String): String =
+            qariId.filter { it.isDigit() }.ifEmpty { QariCatalog.DEFAULT_ID }
+
         fun fileFor(root: File, qariId: String, surahNumber: Int): File {
-            val safeQari = qariId.filter { it.isDigit() }.ifEmpty { QariCatalog.DEFAULT_ID }
             val name = String.format(Locale.ROOT, "%03d.mp3", surahNumber)
-            return File(File(root, safeQari), name)
+            return File(File(root, safeQari(qariId)), name)
+        }
+
+        fun ayahDirFor(root: File, qariId: String, surahNumber: Int): File {
+            val padded = String.format(Locale.ROOT, "%03d", surahNumber)
+            return File(File(File(root, safeQari(qariId)), "ayah"), padded)
+        }
+
+        fun ayahFileFor(root: File, qariId: String, surahNumber: Int, ayatNumber: Int): File {
+            val name = String.format(Locale.ROOT, "%03d%03d.mp3", surahNumber, ayatNumber)
+            return File(ayahDirFor(root, qariId, surahNumber), name)
         }
 
         /**

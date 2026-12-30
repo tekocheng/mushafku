@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Mushafku</string>
     <string name="notif_channel_adzan">Alarm Adzan</string>
-    <string name="notif_channel_adzan_desc">Notifikasi suara adzan lengkap saat waktu sholat tiba</string>
+    <string name="notif_channel_adzan_desc">Notifikasi suara adzan saat waktu sholat tiba</string>
     <string name="action_stop_adzan">Hentikan</string>
+    <string name="widget_prayer_desc">Jadwal 5 waktu sholat hari ini sesuai lokasi</string>
 </resources>

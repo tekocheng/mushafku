@@ -94,7 +94,7 @@ fun PrayerScreen(
             gpsLoading = true
             onRequestGps { gpsLoading = false }
         } else {
-            onMessage("Izin lokasi ditolak. Pilih kota manual.")
+            onMessage("Izin lokasi belum aktif. Pilih kota manual.")
             showCityDialog = true
         }
     }
@@ -184,7 +184,7 @@ fun PrayerScreen(
                             }
                         },
                     ) {
-                        Text(if (gpsLoading) "Mencari..." else "Pakai GPS")
+                        Text(if (gpsLoading) "Memuat GPS..." else "Pakai GPS")
                     }
                     OutlinedButton(
                         modifier = Modifier.weight(1f),
@@ -244,7 +244,7 @@ fun PrayerScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Izin alarm presisi belum aktif. Adzan bisa terlambat beberapa menit.",
+                            "Alarm adzan bisa bergeser beberapa menit tanpa izin ini.",
                             style = MaterialTheme.typography.bodySmall,
                             color = extra.onWarningContainer,
                         )

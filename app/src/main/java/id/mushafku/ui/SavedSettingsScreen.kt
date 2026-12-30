@@ -83,7 +83,7 @@ fun SavedSettingsScreen(
         ) {
             if (bookmarks.isEmpty()) {
                 Text(
-                    "Belum ada bookmark. Tekan ikon bookmark saat membaca surat untuk menyimpannya di sini.",
+                    "Belum ada bookmark. Ketuk ikon bookmark pada ayat untuk menyimpan.",
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -152,7 +152,7 @@ fun SavedSettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                if (count == 0) "Belum ada surat diunduh" else "$count surat · ${AudioDownloader.formatBytes(bytes)}",
+                                if (count == 0) "Belum ada audio diunduh" else "$count file · ${AudioDownloader.formatBytes(bytes)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -2,11 +2,13 @@
 
 Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar dan mengunduh murottal per surat, jadwal sholat otomatis berbasis lokasi dengan alarm adzan lengkap, serta kompas arah kiblat.
 
-## Fitur v0.1.0
+## Fitur v0.2.0
 
 - **Al-Qur'an offline penuh:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Bahasa Indonesia, dan tafsir Kemenag RI di-bundle langsung di `assets/quran/` dengan verifikasi `SHA256SUMS.txt`.
-- **Murottal per surat (`audioFull`):** 6 pilihan qari resmi EQuran.id (`01`–`06`), bisa di-stream atau diunduh on-demand ke penyimpanan internal aplikasi (penulisan atomik `.part` → `.mp3`, indikator ukuran/status, hapus per surat atau per qari), pemutaran background via `Media3`.
-- **Jadwal sholat offline:** dihitung lokal dengan `adhan2` (MIT) memakai parameter Kemenag RI (Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat) dari koordinat GPS atau pilihan manual 42 kota Indonesia (`assets/cities.json`).
+- **Kutipan ayat & hadits harian:** 17 kutipan terverifikasi di `assets/daily_quotes.json` (10 ayat Kemenag RI + 7 kutipan matan HR. Bukhari) yang berganti tiap hari secara offline.
+- **Murottal full surat atau per ayat:** 6 pilihan qari resmi EQuran.id (`01`–`06`), bisa diputar online atau diunduh offline baik **full surat** (`audioFull`) maupun **per ayat** (`audio-partial`, satu per satu atau unduh semua ayat sekaligus dengan tombol batalkan). Penyimpanan lokal memakai penulisan atomik (`.part` → `.mp3`) di `noBackupFilesDir`, pemutaran background via `Media3`.
+- **Jadwal sholat offline & widget layar utama:** dihitung lokal dengan `adhan2` (MIT) memakai parameter Kemenag RI (Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat) dari koordinat GPS atau pilihan manual 42 kota Indonesia (`assets/cities.json`), lengkap dengan widget layar utama `PrayerWidgetProvider` (mode terang/gelap).
+- **Setup wizard instalasi pertama:** 4 langkah (tema & jalur update, lokasi & pratinjau jadwal, izin notifikasi & alarm presisi, serta uji suara adzan & Al-Fatihah).
 - **Alarm adzan lengkap:** `AlarmManager` memicu `AdzanService` (foreground service terpisah dengan `USAGE_ALARM`, jeda murottal bila sedang aktif, tombol **Hentikan**, auto-stop saat selesai). Memakai 2 file adzan terpisah (biasa + Subuh) di `res/raw/`.
 - **Arah kiblat offline:** `Sensor.TYPE_ROTATION_VECTOR` dengan koreksi deklinasi magnetik (`GeomagneticField`, Utara sejati vs magnetik), smoothing delta sudut terpendek (`359° ↔ 0°`), indikator akurasi + panduan kalibrasi, serta fallback derajat statis jika sensor tidak tersedia.
 - **Bookmark & terakhir baca:** tersimpan lokal di `SharedPreferences`.
@@ -15,7 +17,7 @@ Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar 
 
 ## Versi & Build CI
 
-- Versi otomatis: `0.1.0-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
+- Versi otomatis: `0.2.0-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
 - Build dijalankan manual lewat GitHub Actions (`Build Mushafku APK`, `workflow_dispatch`) dengan opsi `release-signed`, `minified-preview`, atau `debug`, serta `publish_release` (default `true`) yang mengunggah `Mushafku-v<ver>.apk` + `SHA256SUMS.txt` ke GitHub Releases (`--prerelease` otomatis untuk tag `-ci.`). Tidak ada auto-build saat push.
 - Keystore release disimpan di luar repository (backup wajib disimpan aman oleh pemilik). Secrets yang digunakan workflow:
   - `ANDROID_KEYSTORE_BASE64`
@@ -44,4 +46,5 @@ Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar 
   - `adzan_regular.mp3`: `Nasser_al_Qatami_Adhan.mp3`
   - `adzan_fajr.mp3`: `Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3`
 - **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL Open Font License 1.1; teks lisensi lengkap di [AMIRI-OFL.txt](app/src/main/assets/licenses/AMIRI-OFL.txt)).
+- **Hadits harian:** kutipan matan HR. Bukhari dari [fawazahmed0/hadith-api](https://github.com/fawazahmed0/hadith-api) (`ind-bukhari`); ayat harian diambil langsung dari snapshot Kemenag RI lokal.
 - **Perhitungan jadwal sholat & arah kiblat:** [`com.batoulapps.adhan:adhan2`](https://github.com/batoulapps/adhan-kotlin) (MIT License).
