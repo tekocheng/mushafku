@@ -172,6 +172,6 @@ fun BookmarksScreen(
                 }
             }
         }
-        Spacer(Modifier.height(FloatingBarBottomSpace))
+        Spacer(Modifier.height(floatingBarBottomSpace()))
     }
 }

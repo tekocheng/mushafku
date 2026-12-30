@@ -1,11 +1,8 @@
 package id.mushafku.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -268,12 +265,7 @@ fun PrayerScreen(
                         )
                     }
                     TextButton(
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            runCatching { context.startActivity(intent) }
-                        },
+                        onClick = { openExactAlarmSettings(context) },
                     ) {
                         Text("Buka Setelan Alarm", color = extra.onWarningContainer)
                     }
@@ -357,7 +349,7 @@ fun PrayerScreen(
                 }
             }
         }
-        Spacer(Modifier.height(FloatingBarBottomSpace))
+        Spacer(Modifier.height(floatingBarBottomSpace()))
     }
 
     val activeSlot = modePickerSlot

@@ -22,7 +22,9 @@ class AdzanReceiver : BroadcastReceiver() {
                         action = PrayerScheduler.ACTION_TRIGGER_ADZAN
                         putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slotKey)
                     }
-                    ContextCompat.startForegroundService(context, svcIntent)
+                    // Fall back to a normal notification if OEM/background limits block FGS so daily rescheduling still runs.
+                    runCatching { ContextCompat.startForegroundService(context, svcIntent) }
+                        .onFailure { AdzanService.showNormalReminder(context, slot) }
                 }
                 // Schedule the next occurrence immediately so daily alarms never drop.
                 PrayerScheduler.rescheduleAll(context)

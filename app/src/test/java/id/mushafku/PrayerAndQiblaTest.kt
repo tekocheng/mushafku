@@ -5,6 +5,7 @@ import id.mushafku.data.UserStore
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
+import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
 import id.mushafku.qibla.HeadingMath
 import org.junit.Assert.assertEquals
@@ -116,5 +117,14 @@ class PrayerAndQiblaTest {
         assertTrue(MuazinCatalog.regularById(MuazinCatalog.DEFAULT_REGULAR_ID).isBundled)
         assertTrue(MuazinCatalog.fajrById(MuazinCatalog.DEFAULT_FAJR_ID).isBundled)
         assertTrue(MuazinCatalog.regular.all { it.downloadUrl == null || it.downloadUrl.startsWith("https://") })
+    }
+
+    @Test
+    fun nextTriggerMillisAdvancesToTomorrowWithinFiveSeconds() {
+        val now = 1_000_000L
+        val tomorrow = 87_400_000L
+        assertEquals(1_006_000L, PrayerScheduler.nextTriggerMillis(1_006_000L, tomorrow, now))
+        assertEquals(tomorrow, PrayerScheduler.nextTriggerMillis(1_005_000L, tomorrow, now))
+        assertEquals(tomorrow, PrayerScheduler.nextTriggerMillis(999_000L, tomorrow, now))
     }
 }

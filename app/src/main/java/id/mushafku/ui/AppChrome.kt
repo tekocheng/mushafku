@@ -28,10 +28,15 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,7 +46,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,10 +74,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import id.mushafku.R
+import id.mushafku.data.ThemeMode
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -82,7 +92,12 @@ enum class AppTab(val label: String, val iconRes: Int) {
     SETTINGS("Setelan", R.drawable.ic_settings),
 }
 
-val FloatingBarBottomSpace = 100.dp
+// Bar height above system navigation bar: 52dp min item + 8dp row padding + 28dp outer padding + 8dp clearance.
+private val FloatingBarClearance = 96.dp
+
+@Composable
+fun floatingBarBottomSpace(): Dp =
+    FloatingBarClearance + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /**
  * Floating expanding pill navigation bar modeled after KernelSU-Next (GPL-3.0):
@@ -97,9 +112,12 @@ fun FloatingPillNavBar(
 ) {
     val tabs = AppTab.entries
     val selectedIndex = activeTab.ordinal
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOnSelectTab by rememberUpdatedState(onSelectTab)
     var isDraggingPill by remember { mutableStateOf(false) }
     var dragTargetIndex by remember { mutableIntStateOf(selectedIndex) }
     val itemBounds = remember { mutableStateMapOf<Int, Rect>() }
+    val dragStartBounds = remember { mutableStateMapOf<Int, Rect>() }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
@@ -135,20 +153,23 @@ fun FloatingPillNavBar(
                         .fillMaxWidth()
                         .padding(4.dp)
                         .selectableGroup()
-                        .pointerInput(selectedIndex) {
+                        .pointerInput(Unit) {
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    itemBounds[selectedIndex]?.let { bounds ->
+                                    itemBounds[currentSelectedIndex]?.let { bounds ->
                                         val pad = with(density) { 20.dp.toPx() }
                                         if (offset.x in (bounds.left - pad)..(bounds.right + pad)) {
+                                            // Snapshot bounds so spring weight resizing during scrub does not jitter hit targets.
+                                            dragStartBounds.clear()
+                                            dragStartBounds.putAll(itemBounds)
                                             isDraggingPill = true
-                                            dragTargetIndex = selectedIndex
+                                            dragTargetIndex = currentSelectedIndex
                                         }
                                     }
                                 },
                                 onDragEnd = {
                                     if (isDraggingPill) {
-                                        onSelectTab(tabs[dragTargetIndex])
+                                        currentOnSelectTab(tabs[dragTargetIndex])
                                         isDraggingPill = false
                                     }
                                 },
@@ -157,9 +178,10 @@ fun FloatingPillNavBar(
                                     if (isDraggingPill) {
                                         change.consume()
                                         val x = change.position.x
-                                        val target = itemBounds.entries.firstOrNull { (_, b) ->
+                                        val boundsMap = if (dragStartBounds.isNotEmpty()) dragStartBounds else itemBounds
+                                        val target = boundsMap.entries.firstOrNull { (_, b) ->
                                             x >= b.left && x < b.right
-                                        } ?: itemBounds.entries.minByOrNull { (_, b) ->
+                                        } ?: boundsMap.entries.minByOrNull { (_, b) ->
                                             abs(x - b.center.x)
                                         }
                                         val nextIdx = target?.key ?: return@detectDragGestures
@@ -213,7 +235,10 @@ fun FloatingPillNavBar(
                                     role = Role.Tab,
                                     onClick = { onSelectTab(tab) },
                                 )
-                                .semantics { contentDescription = tab.label },
+                                .semantics {
+                                    // Avoid reading the tab name twice when the label Text is visible.
+                                    if (!isSelected) contentDescription = tab.label
+                                },
                             shape = CircleShape,
                             color = containerColor,
                             contentColor = contentColor,
@@ -256,6 +281,74 @@ fun FloatingPillNavBar(
             }
         }
     }
+}
+
+fun ThemeMode.displayLabel(): String = when (this) {
+    ThemeMode.SYSTEM -> "Sistem"
+    ThemeMode.LIGHT -> "Terang"
+    ThemeMode.DARK -> "Gelap"
+}
+
+@Composable
+fun ThemePreferenceSection(
+    themeMode: ThemeMode,
+    dynamicColorEnabled: Boolean,
+    onThemeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Tema", style = MaterialTheme.typography.titleMedium)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                val selected = themeMode == mode
+                OutlinedButton(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    onClick = { onThemeChange(mode) },
+                    border = BorderStroke(
+                        if (selected) 2.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    ),
+                ) {
+                    Text(
+                        mode.displayLabel(),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Tema dinamis (Monet)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Ikuti warna wallpaper Material You.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange)
+                }
+            }
+        }
+    }
+}
+
+fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+        data = Uri.parse("package:${context.packageName}")
+    }
+    runCatching { context.startActivity(intent) }
 }
 
 fun hasNotificationPermission(context: Context): Boolean {
@@ -324,27 +417,35 @@ fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
     }
     mainHandler.postDelayed(timeout, 10_000L)
 
-    val chosen = providers.first()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val signal = CancellationSignal()
-        cancelSignal = signal
-        runCatching {
-            lm.getCurrentLocation(chosen, signal, ContextCompat.getMainExecutor(context)) { loc ->
-                finish(loc)
-            }
-        }.onFailure { finish(bestLastKnown) }
-    } else {
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) = finish(location)
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = finish(bestLastKnown)
+    fun tryProvider(index: Int) {
+        if (done.get()) return
+        if (index >= providers.size) {
+            finish(bestLastKnown)
+            return
         }
-        legacyListener = listener
-        @Suppress("DEPRECATION")
-        runCatching {
-            lm.requestSingleUpdate(chosen, listener, Looper.getMainLooper())
-        }.onFailure { finish(bestLastKnown) }
+        val chosen = providers[index]
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val signal = CancellationSignal()
+            cancelSignal = signal
+            runCatching {
+                lm.getCurrentLocation(chosen, signal, ContextCompat.getMainExecutor(context)) { loc ->
+                    if (loc != null) finish(loc) else tryProvider(index + 1)
+                }
+            }.onFailure { tryProvider(index + 1) }
+        } else {
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) = finish(location)
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = tryProvider(index + 1)
+            }
+            legacyListener = listener
+            @Suppress("DEPRECATION")
+            runCatching {
+                lm.requestSingleUpdate(chosen, listener, Looper.getMainLooper())
+            }.onFailure { tryProvider(index + 1) }
+        }
     }
+    tryProvider(0)
 }

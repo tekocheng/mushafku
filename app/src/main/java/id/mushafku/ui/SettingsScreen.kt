@@ -1,10 +1,7 @@
 package id.mushafku.ui
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -49,11 +46,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,10 +71,10 @@ import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
 import id.mushafku.prayer.MuazinCatalog
+import id.mushafku.prayer.MuazinInfo
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.ui.theme.AmiriFontFamily
 import id.mushafku.ui.theme.LocalExtraColors
-import kotlinx.coroutines.launch
 
 enum class SettingsSection(val title: String) {
     DISPLAY("Tampilan"),
@@ -103,6 +97,8 @@ fun SettingsScreen(
     selectedFajrMuazinId: String,
     downloader: AudioDownloader,
     audioRevision: Int,
+    muazinRev: Int,
+    muazinProgress: Map<String, Float>,
     alFatihah: SurahSummary?,
     playback: PlaybackState,
     testQuranDownloadProgress: Float?,
@@ -116,12 +112,13 @@ fun SettingsScreen(
     onSelectQari: (String) -> Unit,
     onSelectRegularMuazin: (String) -> Unit,
     onSelectFajrMuazin: (String) -> Unit,
+    onDownloadMuazin: (MuazinInfo) -> Unit,
+    onDeleteMuazin: (MuazinInfo) -> Unit,
     onPlayTestQuran: (SurahSummary) -> Unit,
     onDownloadTestQuran: (SurahSummary) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
-    onMessage: (String) -> Unit,
 ) {
     val extra = LocalExtraColors.current
 
@@ -178,7 +175,7 @@ fun SettingsScreen(
                     ),
                 )
 
-                // Grouped stack shape modeled after KernelSU-Next (28dp outer / 8dp inner corners).
+                // Grouped stack shape modeled after KernelSU-Next (24dp outer / 8dp inner corners).
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     rows.forEachIndexed { idx, (target, iconRes, subtitle) ->
                         val top = if (idx == 0) 24.dp else 8.dp
@@ -229,7 +226,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(FloatingBarBottomSpace))
+                Spacer(Modifier.height(floatingBarBottomSpace()))
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -265,11 +262,13 @@ fun SettingsScreen(
                             selectedQariId = selectedQariId,
                             selectedRegularMuazinId = selectedRegularMuazinId,
                             selectedFajrMuazinId = selectedFajrMuazinId,
-                            downloader = downloader,
+                            muazinRev = muazinRev,
+                            muazinProgress = muazinProgress,
                             onSelectQari = onSelectQari,
                             onSelectRegularMuazin = onSelectRegularMuazin,
                             onSelectFajrMuazin = onSelectFajrMuazin,
-                            onMessage = onMessage,
+                            onDownloadMuazin = onDownloadMuazin,
+                            onDeleteMuazin = onDeleteMuazin,
                         )
 
                         SettingsSection.PERMISSIONS -> PermissionsSettingsContent()
@@ -303,12 +302,6 @@ fun SettingsScreen(
     }
 }
 
-private fun ThemeMode.displayLabel(): String = when (this) {
-    ThemeMode.SYSTEM -> "Sistem"
-    ThemeMode.LIGHT -> "Terang"
-    ThemeMode.DARK -> "Gelap"
-}
-
 @Composable
 private fun DisplaySettingsContent(
     themeMode: ThemeMode,
@@ -318,51 +311,12 @@ private fun DisplaySettingsContent(
     onDynamicColorChange: (Boolean) -> Unit,
     onFontSizeChange: (FontSizePreset) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Tema", style = MaterialTheme.typography.titleMedium)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { mode ->
-                val selected = themeMode == mode
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    onClick = { onThemeChange(mode) },
-                    border = BorderStroke(
-                        if (selected) 2.dp else 1.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    ),
-                ) {
-                    Text(
-                        mode.displayLabel(),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.large,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Tema dinamis (Monet)", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Ikuti warna wallpaper Material You.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange)
-                }
-            }
-        }
-    }
+    ThemePreferenceSection(
+        themeMode = themeMode,
+        dynamicColorEnabled = dynamicColorEnabled,
+        onThemeChange = onThemeChange,
+        onDynamicColorChange = onDynamicColorChange,
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Ukuran Huruf Al-Qur'an", style = MaterialTheme.typography.titleMedium)
@@ -419,17 +373,16 @@ private fun VoicesSettingsContent(
     selectedQariId: String,
     selectedRegularMuazinId: String,
     selectedFajrMuazinId: String,
-    downloader: AudioDownloader,
+    muazinRev: Int,
+    muazinProgress: Map<String, Float>,
     onSelectQari: (String) -> Unit,
     onSelectRegularMuazin: (String) -> Unit,
     onSelectFajrMuazin: (String) -> Unit,
-    onMessage: (String) -> Unit,
+    onDownloadMuazin: (MuazinInfo) -> Unit,
+    onDeleteMuazin: (MuazinInfo) -> Unit,
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
-    val scope = rememberCoroutineScope()
-    var muazinRev by remember { mutableIntStateOf(0) }
-    val muazinProgress = remember { mutableStateMapOf<String, Float>() }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Pembaca Al-Qur'an (6 Qari)", style = MaterialTheme.typography.titleMedium)
@@ -525,12 +478,7 @@ private fun VoicesSettingsContent(
                                     )
                                 }
                                 available -> IconButton(
-                                    onClick = {
-                                        if (selected) onSelectRegularMuazin(MuazinCatalog.DEFAULT_REGULAR_ID)
-                                        MuazinCatalog.deleteDownloaded(context, muazin.id)
-                                        muazinRev++
-                                        onMessage("Rekaman ${muazin.name} dihapus.")
-                                    },
+                                    onClick = { onDeleteMuazin(muazin) },
                                 ) {
                                     Icon(
                                         painterResource(R.drawable.ic_trash),
@@ -539,26 +487,7 @@ private fun VoicesSettingsContent(
                                     )
                                 }
                                 else -> IconButton(
-                                    onClick = {
-                                        val url = muazin.downloadUrl ?: return@IconButton
-                                        muazinProgress[muazin.id] = 0f
-                                        scope.launch {
-                                            val target = MuazinCatalog.localFile(context, muazin.id)
-                                            val res = downloader.downloadToTarget(target, url) { p ->
-                                                scope.launch {
-                                                    if (muazinProgress.containsKey(muazin.id)) muazinProgress[muazin.id] = p
-                                                }
-                                            }
-                                            muazinProgress.remove(muazin.id)
-                                            res.onSuccess {
-                                                muazinRev++
-                                                onSelectRegularMuazin(muazin.id)
-                                                onMessage("${muazin.name} siap digunakan.")
-                                            }.onFailure { err ->
-                                                onMessage("Unduhan gagal: ${err.message ?: "kesalahan jaringan"}")
-                                            }
-                                        }
-                                    },
+                                    onClick = { onDownloadMuazin(muazin) },
                                 ) {
                                     Icon(
                                         painterResource(R.drawable.ic_download),
@@ -653,14 +582,7 @@ private fun PermissionsSettingsContent() {
         description = if (exactAllowed) "Aktif" else "Diperlukan pada Android 12+ agar alarm sholat tidak bergeser saat layar mati.",
         granted = exactAllowed,
         actionLabel = "Buka Setelan Alarm",
-        onAction = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                }
-                runCatching { context.startActivity(intent) }
-            }
-        },
+        onAction = { openExactAlarmSettings(context) },
     )
 
     PermissionCard(

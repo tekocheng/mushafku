@@ -76,7 +76,6 @@ data class BookmarkEntry(
 @Serializable
 data class DailyQuote(
     val kind: String,
-    val arab: String = "",
     val text: String,
     val source: String,
 )

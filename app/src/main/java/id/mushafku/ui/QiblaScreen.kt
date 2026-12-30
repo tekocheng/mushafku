@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.mushafku.R
 import id.mushafku.data.SavedLocation
 import id.mushafku.prayer.PrayerCalculator
@@ -64,6 +67,7 @@ fun QiblaScreen(
     isActive: Boolean = true,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val extra = LocalExtraColors.current
 
@@ -72,9 +76,24 @@ fun QiblaScreen(
     }
     val qiblaCardinal = remember(qiblaDeg) { HeadingMath.cardinalLabel(qiblaDeg) }
     var compass by remember { mutableStateOf(CompassState()) }
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
-    DisposableEffect(context, location.lat, location.lon, isActive) {
-        if (!isActive) return@DisposableEffect onDispose { }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE -> isResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    DisposableEffect(context, location.lat, location.lon, isActive, isResumed) {
+        if (!isActive || !isResumed) return@DisposableEffect onDispose { }
         val sensor = QiblaSensor(context, location.lat, location.lon) { state ->
             compass = state
         }
@@ -395,7 +414,7 @@ fun QiblaScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(bottom = FloatingBarBottomSpace),
+            modifier = Modifier.fillMaxWidth().padding(bottom = floatingBarBottomSpace()),
         )
     }
 }

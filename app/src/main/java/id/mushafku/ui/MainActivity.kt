@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -16,7 +18,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -86,6 +87,8 @@ import id.mushafku.data.UpdateChannel
 import id.mushafku.data.UpdateCheckResult
 import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
+import id.mushafku.prayer.MuazinCatalog
+import id.mushafku.prayer.MuazinInfo
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerWidgetProvider
@@ -127,32 +130,28 @@ class MainActivity : ComponentActivity() {
             var showIntro by rememberSaveable { mutableStateOf(animationsEnabled) }
 
             MushafkuTheme(mode = themeMode, dynamicColor = dynamicColor) {
-                AnimatedContent(
-                    targetState = showIntro,
-                    transitionSpec = {
-                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.985f, animationSpec = tween(260))) togetherWith
-                            fadeOut(tween(180))
-                    },
-                    label = "openingTransition",
-                ) { introVisible ->
-                    if (introVisible) {
+                // Compose MushafkuApp immediately underneath so local JSON and MediaController load during the intro.
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MushafkuApp(
+                        store = store,
+                        repo = repo,
+                        downloader = downloader,
+                        themeMode = themeMode,
+                        dynamicColorEnabled = dynamicColor,
+                        onThemeChange = {
+                            themeMode = it
+                            store.themeMode = it
+                        },
+                        onDynamicColorChange = {
+                            dynamicColor = it
+                            store.dynamicColorEnabled = it
+                        },
+                    )
+                    AnimatedVisibility(
+                        visible = showIntro,
+                        exit = fadeOut(tween(220)),
+                    ) {
                         OpeningSplash(onFinished = { showIntro = false })
-                    } else {
-                        MushafkuApp(
-                            store = store,
-                            repo = repo,
-                            downloader = downloader,
-                            themeMode = themeMode,
-                            dynamicColorEnabled = dynamicColor,
-                            onThemeChange = {
-                                themeMode = it
-                                store.themeMode = it
-                            },
-                            onDynamicColorChange = {
-                                dynamicColor = it
-                                store.dynamicColorEnabled = it
-                            },
-                        )
                     }
                 }
             }
@@ -161,14 +160,14 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Restrained ~460 ms opening transition honoring system ANIMATOR_DURATION_SCALE.
+ * Restrained ~380 ms opening overlay honoring system ANIMATOR_DURATION_SCALE.
  */
 @Composable
 private fun OpeningSplash(onFinished: () -> Unit) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         progress.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
-        delay(180L)
+        delay(100L)
         onFinished()
     }
     Box(
@@ -217,6 +216,7 @@ private fun MushafkuApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var activeTab by remember { mutableStateOf(AppTab.QURAN) }
     var openSurah by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
@@ -227,14 +227,26 @@ private fun MushafkuApp(
     var indexError by remember { mutableStateOf<String?>(null) }
 
     var selectedQariId by remember { mutableStateOf(store.selectedQariId) }
-    var selectedRegularMuazinId by remember { mutableStateOf(store.selectedRegularMuazinId) }
+    var selectedRegularMuazinId by remember {
+        val stored = store.selectedRegularMuazinId
+        val valid = if (MuazinCatalog.isAvailableOffline(context, MuazinCatalog.regularById(stored))) {
+            stored
+        } else {
+            // Reset restored preference when its downloaded MP3 was excluded from backup.
+            store.selectedRegularMuazinId = MuazinCatalog.DEFAULT_REGULAR_ID
+            MuazinCatalog.DEFAULT_REGULAR_ID
+        }
+        mutableStateOf(valid)
+    }
     var selectedFajrMuazinId by remember { mutableStateOf(store.selectedFajrMuazinId) }
     var bookmarks by remember { mutableStateOf(store.getBookmarks()) }
     var lastRead by remember { mutableStateOf(store.lastRead) }
     var savedLocation by remember { mutableStateOf(store.savedLocation) }
     var alarmModes by remember { mutableStateOf(store.getAlarmModes()) }
     var audioRevision by remember { mutableIntStateOf(0) }
+    var muazinRev by remember { mutableIntStateOf(0) }
     val downloadProgress = remember { mutableStateMapOf<String, Float>() }
+    val muazinProgress = remember { mutableStateMapOf<String, Float>() }
     val batchAyahStatus = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     val batchJobs = remember { mutableMapOf<String, Job>() }
 
@@ -244,6 +256,7 @@ private fun MushafkuApp(
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
     var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
+    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var setupCompleted by remember { mutableStateOf(store.setupCompleted) }
     var fontSizePreset by remember { mutableStateOf(store.fontSizePreset) }
@@ -420,28 +433,40 @@ private fun MushafkuApp(
         mc.play()
     }
 
-    fun downloadAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
-        val key = "$qariId:${surah.nomor}:$ayatNumber"
+    fun startAudioDownload(
+        key: String,
+        successMessage: String?,
+        failurePrefix: String,
+        download: suspend ((Float) -> Unit) -> Result<*>,
+    ) {
         if (downloadProgress.containsKey(key)) return
-        val fullUrl = surah.audioFull[qariId]
-        val url = fullUrl?.let { QariCatalog.ayahAudioUrl(it, surah.nomor, ayatNumber) } ?: run {
-            showMessage("Tautan audio ayat tidak tersedia.")
-            return
-        }
         downloadProgress[key] = 0f
         scope.launch {
-            val result = downloader.downloadAyah(qariId, surah.nomor, ayatNumber, url) { p ->
-                scope.launch {
+            val result = download { p ->
+                mainHandler.post {
                     if (downloadProgress.containsKey(key)) downloadProgress[key] = p
                 }
             }
             downloadProgress.remove(key)
             result.onSuccess {
                 audioRevision++
+                if (successMessage != null) showMessage(successMessage)
             }.onFailure { err ->
-                showMessage("Unduhan ayat $ayatNumber gagal: ${err.message ?: "kesalahan jaringan"}")
+                showMessage("$failurePrefix: ${err.message ?: "kesalahan jaringan"}")
             }
         }
+    }
+
+    fun downloadAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
+        val url = surah.audioFull[qariId]?.let { QariCatalog.ayahAudioUrl(it, surah.nomor, ayatNumber) } ?: run {
+            showMessage("Tautan audio ayat tidak tersedia.")
+            return
+        }
+        startAudioDownload(
+            key = "$qariId:${surah.nomor}:$ayatNumber",
+            successMessage = null,
+            failurePrefix = "Unduhan ayat $ayatNumber gagal",
+        ) { onProgress -> downloader.downloadAyah(qariId, surah.nomor, ayatNumber, url, onProgress) }
     }
 
     fun toggleBatchAyahs(surah: SurahSummary, qariId: String) {
@@ -472,7 +497,7 @@ private fun MushafkuApp(
                     if (res.isSuccess) {
                         done++
                         consecutiveFailed = 0
-                        audioRevision++
+                        if (done % 3 == 0) audioRevision++
                         batchAyahStatus[key] = done to total
                     } else {
                         failed++
@@ -491,6 +516,7 @@ private fun MushafkuApp(
                     },
                 )
             } finally {
+                audioRevision++
                 batchJobs.remove(key)
                 batchAyahStatus.remove(key)
             }
@@ -498,27 +524,48 @@ private fun MushafkuApp(
     }
 
     fun downloadSurah(surah: SurahSummary, qariId: String) {
-        val key = "$qariId:${surah.nomor}"
-        if (downloadProgress.containsKey(key)) return
         val url = surah.audioFull[qariId] ?: run {
             showMessage("Tautan unduhan tidak ditemukan.")
             return
         }
-        downloadProgress[key] = 0f
+        startAudioDownload(
+            key = "$qariId:${surah.nomor}",
+            successMessage = "${surah.namaLatin} siap diputar offline.",
+            failurePrefix = "Unduhan gagal",
+        ) { onProgress -> downloader.download(qariId, surah.nomor, url, onProgress) }
+    }
+
+    fun downloadMuazin(muazin: MuazinInfo) {
+        val url = muazin.downloadUrl ?: return
+        if (muazinProgress.containsKey(muazin.id)) return
+        muazinProgress[muazin.id] = 0f
         scope.launch {
-            val result = downloader.download(qariId, surah.nomor, url) { p ->
-                scope.launch {
-                    if (downloadProgress.containsKey(key)) downloadProgress[key] = p
+            val target = MuazinCatalog.localFile(context, muazin.id)
+            val res = downloader.downloadToTarget(target, url) { p ->
+                mainHandler.post {
+                    if (muazinProgress.containsKey(muazin.id)) muazinProgress[muazin.id] = p
                 }
             }
-            downloadProgress.remove(key)
-            result.onSuccess {
-                audioRevision++
-                showMessage("${surah.namaLatin} siap diputar offline.")
+            muazinProgress.remove(muazin.id)
+            res.onSuccess {
+                muazinRev++
+                selectedRegularMuazinId = muazin.id
+                store.selectedRegularMuazinId = muazin.id
+                showMessage("${muazin.name} siap digunakan.")
             }.onFailure { err ->
                 showMessage("Unduhan gagal: ${err.message ?: "kesalahan jaringan"}")
             }
         }
+    }
+
+    fun deleteMuazin(muazin: MuazinInfo) {
+        if (selectedRegularMuazinId == muazin.id) {
+            selectedRegularMuazinId = MuazinCatalog.DEFAULT_REGULAR_ID
+            store.selectedRegularMuazinId = MuazinCatalog.DEFAULT_REGULAR_ID
+        }
+        MuazinCatalog.deleteDownloaded(context, muazin.id)
+        muazinRev++
+        showMessage("Rekaman ${muazin.name} dihapus.")
     }
 
     fun updateLocation(newLoc: SavedLocation) {
@@ -560,8 +607,15 @@ private fun MushafkuApp(
 
     val currentSurahTarget = openSurah
     val showFloatingBar = setupCompleted && currentSurahTarget == null && openSettingsSection == null
+    val screenKey = when {
+        !setupCompleted -> "wizard"
+        currentSurahTarget != null -> "reader:${currentSurahTarget.first}:${currentSurahTarget.second ?: 0}"
+        else -> "main"
+    }
+    val isMainScreen = screenKey == "main"
     val pagerState = rememberPagerState(initialPage = activeTab.ordinal) { AppTab.entries.size }
     val haptics = LocalHapticFeedback.current
+    var wasMainScreen by remember { mutableStateOf(isMainScreen) }
 
     LaunchedEffect(pagerState.settledPage) {
         val settled = AppTab.entries.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
@@ -572,10 +626,16 @@ private fun MushafkuApp(
         }
     }
 
-    LaunchedEffect(activeTab) {
-        if (pagerState.currentPage != activeTab.ordinal) {
-            pagerState.animateScrollToPage(activeTab.ordinal)
+    LaunchedEffect(activeTab, isMainScreen) {
+        if (isMainScreen && pagerState.currentPage != activeTab.ordinal) {
+            // Snap immediately when returning from reader (e.g. opened from Simpan) so exit animation cannot strand pager.
+            if (!wasMainScreen) {
+                pagerState.scrollToPage(activeTab.ordinal)
+            } else {
+                pagerState.animateScrollToPage(activeTab.ordinal)
+            }
         }
+        wasMainScreen = isMainScreen
     }
 
     BackHandler(enabled = setupCompleted && (currentSurahTarget != null || openSettingsSection != null || activeTab != AppTab.QURAN)) {
@@ -590,7 +650,7 @@ private fun MushafkuApp(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbar,
-                modifier = Modifier.padding(bottom = if (showFloatingBar) 92.dp else 0.dp),
+                modifier = Modifier.padding(bottom = if (showFloatingBar) floatingBarBottomSpace() else 0.dp),
             )
         },
     ) { padding ->
@@ -602,11 +662,6 @@ private fun MushafkuApp(
                     bottom = if (showFloatingBar) 0.dp else padding.calculateBottomPadding(),
                 ),
         ) {
-            val screenKey = when {
-                !setupCompleted -> "wizard"
-                currentSurahTarget != null -> "reader:${currentSurahTarget.first}:${currentSurahTarget.second ?: 0}"
-                else -> "main"
-            }
             AnimatedContent(
                 targetState = screenKey,
                 transitionSpec = {
@@ -817,6 +872,8 @@ private fun MushafkuApp(
                                 selectedFajrMuazinId = selectedFajrMuazinId,
                                 downloader = downloader,
                                 audioRevision = audioRevision,
+                                muazinRev = muazinRev,
+                                muazinProgress = muazinProgress,
                                 alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
                                 playback = playback,
                                 testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
@@ -842,6 +899,8 @@ private fun MushafkuApp(
                                     selectedFajrMuazinId = id
                                     store.selectedFajrMuazinId = id
                                 },
+                                onDownloadMuazin = ::downloadMuazin,
+                                onDeleteMuazin = ::deleteMuazin,
                                 onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
                                 onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
                                 onUpdateChannelChange = { ch ->
@@ -855,7 +914,6 @@ private fun MushafkuApp(
                                     store.autoCheckUpdate = enabled
                                 },
                                 onCheckUpdateNow = { runUpdateCheck(manual = true) },
-                                onMessage = ::showMessage,
                             )
                         }
                     }
@@ -935,13 +993,19 @@ private fun MushafkuApp(
             },
             dismissButton = {
                 TextButton(
-                    enabled = dlProgress == null,
                     onClick = {
-                        store.dismissedUpdateTag = pendingUpdate.tagName
-                        availableUpdate = null
+                        if (dlProgress != null) {
+                            updateDownloadJob?.cancel()
+                            updateDownloadJob = null
+                            updateDownloadProgress = null
+                            showMessage("Unduhan update dibatalkan.")
+                        } else {
+                            store.dismissedUpdateTag = pendingUpdate.tagName
+                            availableUpdate = null
+                        }
                     },
                 ) {
-                    Text("Nanti")
+                    Text(if (dlProgress != null) "Batal" else "Nanti")
                 }
             },
             confirmButton = {
@@ -950,18 +1014,22 @@ private fun MushafkuApp(
                     onClick = {
                         updateError = null
                         updateDownloadProgress = 0f
-                        scope.launch {
-                            val res = AppUpdater.downloadAndVerifyApk(context, pendingUpdate) { p ->
-                                scope.launch {
-                                    if (updateDownloadProgress != null) updateDownloadProgress = p
+                        updateDownloadJob = scope.launch {
+                            try {
+                                val res = AppUpdater.downloadAndVerifyApk(context, pendingUpdate) { p ->
+                                    mainHandler.post {
+                                        if (updateDownloadProgress != null) updateDownloadProgress = p
+                                    }
                                 }
-                            }
-                            updateDownloadProgress = null
-                            res.onSuccess { apkFile ->
-                                availableUpdate = null
-                                launchApkInstaller(context, apkFile, ::showMessage)
-                            }.onFailure { err ->
-                                updateError = err.message ?: "Gagal mengunduh update"
+                                updateDownloadProgress = null
+                                res.onSuccess { apkFile ->
+                                    availableUpdate = null
+                                    launchApkInstaller(context, apkFile, ::showMessage)
+                                }.onFailure { err ->
+                                    updateError = err.message ?: "Gagal mengunduh update"
+                                }
+                            } finally {
+                                updateDownloadJob = null
                             }
                         }
                     },

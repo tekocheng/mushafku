@@ -90,6 +90,7 @@ sealed interface UpdateCheckResult {
 object AppUpdater {
     const val REPO = "tekocheng/mushafku"
     const val RELEASES_API = "https://api.github.com/repos/$REPO/releases?per_page=20"
+    const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
     const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -102,6 +103,16 @@ object AppUpdater {
         val current = ParsedVersion.parse(currentVersionName) ?: return null
         val releases = json.decodeFromString<List<GhRelease>>(payload)
         return selectBestUpdate(releases, current, channel)
+    }
+
+    fun findUpdateFromSingleReleaseJson(
+        payload: String,
+        currentVersionName: String,
+        channel: UpdateChannel,
+    ): AvailableUpdate? {
+        val current = ParsedVersion.parse(currentVersionName) ?: return null
+        val release = json.decodeFromString<GhRelease>(payload)
+        return selectBestUpdate(listOf(release), current, channel)
     }
 
     fun selectBestUpdate(
@@ -168,7 +179,9 @@ object AppUpdater {
         channel: UpdateChannel,
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
-            val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+            // Use /releases/latest for Stable so accumulating >20 CI prereleases never hides the latest stable release.
+            val endpoint = if (channel == UpdateChannel.STABLE) LATEST_RELEASE_API else RELEASES_API
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 15_000
                 setRequestProperty("Accept", "application/vnd.github+json")
@@ -176,11 +189,18 @@ object AppUpdater {
             }
             try {
                 val code = conn.responseCode
+                if (channel == UpdateChannel.STABLE && code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    return@withContext UpdateCheckResult.UpToDate
+                }
                 if (code != HttpURLConnection.HTTP_OK) {
                     return@withContext UpdateCheckResult.Failed("Gagal memeriksa update (HTTP $code)")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val found = findUpdateFromJson(body, currentVersionName, channel)
+                val found = if (channel == UpdateChannel.STABLE) {
+                    findUpdateFromSingleReleaseJson(body, currentVersionName, channel)
+                } else {
+                    findUpdateFromJson(body, currentVersionName, channel)
+                }
                 if (found != null) UpdateCheckResult.UpdateFound(found) else UpdateCheckResult.UpToDate
             } finally {
                 conn.disconnect()

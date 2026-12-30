@@ -120,6 +120,19 @@ jobs:
             gradle --no-daemon --console=plain testDebugUnitTest assembleRelease -PallowDebugSigning=true
           fi
 
+      - name: Run Android Lint (non-blocking)
+        continue-on-error: true
+        run: gradle --no-daemon --console=plain lintDebug
+
+      - name: Upload Lint report (if generated)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mushafku-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Package APK & SHA-256 checksum
         if: env.BUILD_MODE == 'release-signed'
         id: pkg

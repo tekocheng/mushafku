@@ -68,6 +68,8 @@ import id.mushafku.data.SurahSummary
 import id.mushafku.data.SurahTafsir
 import id.mushafku.ui.theme.AmiriFontFamily
 import id.mushafku.ui.theme.LocalExtraColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 @Composable
@@ -209,7 +211,7 @@ fun SurahListScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = FloatingBarBottomSpace),
+                contentPadding = PaddingValues(top = 4.dp, bottom = floatingBarBottomSpace()),
             ) {
                 items(filtered, key = { it.nomor }) { surah ->
                     val offlineReady = remember(surah.nomor, selectedQariId, audioRevision) {
@@ -287,8 +289,14 @@ private fun DailyQuoteCard(
     quote: DailyQuote,
     modifier: Modifier = Modifier,
 ) {
+    var showFullQuote by remember(quote) { mutableStateOf(false) }
+    var isTruncated by remember(quote) { mutableStateOf(false) }
+    val kindLabel = if (quote.kind == "ayat") "Ayat Hari Ini" else "Hadits Hari Ini"
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { showFullQuote = true },
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -303,7 +311,7 @@ private fun DailyQuoteCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (quote.kind == "ayat") "Ayat Hari Ini" else "Hadits Hari Ini",
+                    kindLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -324,8 +332,45 @@ private fun DailyQuoteCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { isTruncated = it.hasVisualOverflow },
             )
+            if (isTruncated) {
+                Text(
+                    "Ketuk untuk baca lengkap",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
+    }
+
+    if (showFullQuote) {
+        AlertDialog(
+            onDismissRequest = { showFullQuote = false },
+            title = { Text(kindLabel) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        quote.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        quote.source,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFullQuote = false }) { Text("Tutup") }
+            },
+        )
     }
 }
 
@@ -387,12 +432,17 @@ fun SurahReaderScreen(
 
     val currentMediaId = "$selectedQariId:$surahNumber"
     val isThisPlaying = playback.mediaId == currentMediaId && playback.isPlaying
-    val isDownloaded = remember(surahNumber, selectedQariId, audioRevision) {
-        downloader.isDownloaded(selectedQariId, surahNumber)
+    var isDownloaded by remember(surahNumber, selectedQariId) { mutableStateOf(false) }
+    var offlineAyahs by remember(surahNumber, selectedQariId) { mutableStateOf<Set<Int>>(emptySet()) }
+    LaunchedEffect(surahNumber, selectedQariId, audioRevision) {
+        val (fullReady, ayahSet) = withContext(Dispatchers.IO) {
+            downloader.isDownloaded(selectedQariId, surahNumber) to
+                downloader.downloadedAyahNumbers(selectedQariId, surahNumber)
+        }
+        isDownloaded = fullReady
+        offlineAyahs = ayahSet
     }
-    val ayahOfflineCount = remember(surahNumber, selectedQariId, audioRevision) {
-        downloader.downloadedAyahCount(selectedQariId, surahNumber)
-    }
+    val ayahOfflineCount = offlineAyahs.size
     val localSummary = summary ?: detail?.let {
         SurahSummary(it.nomor, it.nama, it.namaLatin, it.jumlahAyat, it.tempatTurun, it.arti, it.audioFull)
     }
@@ -554,9 +604,7 @@ fun SurahReaderScreen(
                 items(loaded.ayat, key = { it.nomorAyat }) { ayat ->
                     val bookmarked = bookmarks.any { it.surah == surahNumber && it.ayat == ayat.nomorAyat }
                     val ayahKey = "$selectedQariId:$surahNumber:${ayat.nomorAyat}"
-                    val ayahOffline = remember(ayahKey, audioRevision) {
-                        downloader.isAyahDownloaded(selectedQariId, surahNumber, ayat.nomorAyat)
-                    }
+                    val ayahOffline = ayat.nomorAyat in offlineAyahs
                     val ayahPlaying = playback.mediaId == ayahKey && playback.isPlaying
                     AyatRow(
                         surahName = loaded.namaLatin,

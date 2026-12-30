@@ -83,6 +83,7 @@ class AudioDownloaderTest {
             val (count, bytes) = AudioDownloader.statsForDir(qariDir)
             assertEquals(3, count)
             assertEquals(200L, bytes)
+            assertEquals(setOf(1, 2), AudioDownloader.ayahNumbersInDir(ayahDir))
         } finally {
             root.deleteRecursively()
         }

@@ -32,18 +32,16 @@ class AudioDownloader(context: Context) {
         return f.isFile && f.length() > 0L
     }
 
-    fun downloadedAyahCount(qariId: String, surahNumber: Int): Int {
+    fun downloadedAyahNumbers(qariId: String, surahNumber: Int): Set<Int> {
         val dir = ayahDirFor(audioRoot, qariId, surahNumber)
-        if (!dir.isDirectory) return 0
-        return dir.listFiles()?.count { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L } ?: 0
+        return ayahNumbersInDir(dir)
     }
+
+    fun downloadedAyahCount(qariId: String, surahNumber: Int): Int =
+        downloadedAyahNumbers(qariId, surahNumber).size
 
     fun statsForQari(qariId: String): Pair<Int, Long> =
         statsForDir(File(audioRoot, safeQari(qariId)))
-
-    fun downloadedBytesForQari(qariId: String): Long = statsForQari(qariId).second
-
-    fun downloadedCountForQari(qariId: String): Int = statsForQari(qariId).first
 
     fun deleteSurah(qariId: String, surahNumber: Int): Boolean {
         val target = localFile(qariId, surahNumber)
@@ -165,6 +163,20 @@ class AudioDownloader(context: Context) {
                 }
             }
             return count to bytes
+        }
+
+        fun ayahNumbersInDir(dir: File): Set<Int> {
+            if (!dir.isDirectory) return emptySet()
+            return dir.listFiles()
+                ?.mapNotNull { f ->
+                    if (f.isFile && f.name.endsWith(".mp3") && f.length() > 0L && f.name.length >= 10) {
+                        f.name.substring(3, f.name.length - 4).toIntOrNull()
+                    } else {
+                        null
+                    }
+                }
+                ?.toSet()
+                ?: emptySet()
         }
 
         /**

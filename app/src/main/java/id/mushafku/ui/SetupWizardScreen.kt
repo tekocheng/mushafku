@@ -13,7 +13,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -234,14 +233,7 @@ fun SetupWizardScreen(
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     },
-                    onOpenExactSettings = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            runCatching { context.startActivity(intent) }
-                        }
-                    },
+                    onOpenExactSettings = { openExactAlarmSettings(context) },
                     onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
                     onToggleAllAlarms = { checked ->
                         if (checked && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -364,60 +356,12 @@ private fun WizardWelcomeStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Tema Tampilan", style = MaterialTheme.typography.titleMedium)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                ThemeMode.SYSTEM to "Sistem",
-                ThemeMode.LIGHT to "Terang",
-                ThemeMode.DARK to "Gelap",
-            ).forEach { (mode, label) ->
-                val selected = themeMode == mode
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    onClick = { onThemeChange(mode) },
-                    border = BorderStroke(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    ),
-                ) {
-                    Text(
-                        label,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.large,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tema dinamis (Monet)", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Ikuti warna wallpaper Material You.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange)
-                }
-            }
-        }
-    }
+    ThemePreferenceSection(
+        themeMode = themeMode,
+        dynamicColorEnabled = dynamicColorEnabled,
+        onThemeChange = onThemeChange,
+        onDynamicColorChange = onDynamicColorChange,
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Jalur Update Aplikasi", style = MaterialTheme.typography.titleMedium)

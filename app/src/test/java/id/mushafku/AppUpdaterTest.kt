@@ -94,6 +94,30 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun singleReleaseParserSupportsLatestEndpointForStable() {
+        val single = """
+            {
+              "tag_name": "v0.6.0",
+              "prerelease": false,
+              "draft": false,
+              "html_url": "https://github.com/tekocheng/mushafku/releases/tag/v0.6.0",
+              "body": "Rilis stabil",
+              "assets": [
+                {
+                  "name": "Mushafku-v0.6.0.apk",
+                  "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.6.0/Mushafku-v0.6.0.apk",
+                  "size": 1200
+                }
+              ]
+            }
+        """.trimIndent()
+        val found = AppUpdater.findUpdateFromSingleReleaseJson(single, "0.6.0-ci.15.aaaa111", UpdateChannel.STABLE)
+        assertNotNull(found)
+        assertEquals("v0.6.0", found!!.tagName)
+        assertNull(AppUpdater.findUpdateFromSingleReleaseJson(single, "0.6.0", UpdateChannel.STABLE))
+    }
+
+    @Test
     fun sha256SumsParserExtractsMatchingFileHash() {
         val hash = "a".repeat(64)
         val sums = "$hash  Mushafku-v0.1.0.apk\n${"b".repeat(64)}  other.apk\n"

@@ -121,6 +121,9 @@ object PrayerScheduler {
         return am.canScheduleExactAlarms()
     }
 
+    fun nextTriggerMillis(todayTime: Long, tomorrowTime: Long, nowMillis: Long): Long =
+        if (todayTime > nowMillis + 5_000L) todayTime else tomorrowTime
+
     fun rescheduleAll(context: Context) {
         val store = UserStore(context)
         val location = store.savedLocation
@@ -138,8 +141,11 @@ object PrayerScheduler {
             am.cancel(pi)
             val mode = modes[slot] ?: PrayerAlertMode.OFF
             if (mode == PrayerAlertMode.OFF) return@forEach
-            val todayTime = todaySchedule.prayers.getValue(slot)
-            val targetTime = if (todayTime > now + 5_000L) todayTime else tomorrowSchedule.prayers.getValue(slot)
+            val targetTime = nextTriggerMillis(
+                todayTime = todaySchedule.prayers.getValue(slot),
+                tomorrowTime = tomorrowSchedule.prayers.getValue(slot),
+                nowMillis = now,
+            )
             if (exact) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
             } else {
