@@ -1,49 +1,44 @@
 # Mushafku
 
-Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar dan mengunduh murottal per surat, jadwal sholat otomatis berbasis lokasi dengan alarm adzan lengkap, serta kompas arah kiblat.
+Aplikasi Android (`id.mushafku`) tanpa iklan dan tanpa pelacak untuk membaca Al-Qur'an offline, memutar murottal, memantau jadwal sholat dan Ramadhan, mencari arah kiblat, serta melihat kalender Muslim.
 
-## Fitur v0.7.1
+Pengembang: Muhammad Rezky · Lisensi kode: [GPL-3.0](LICENSE) · Android 8.0+ (`minSdk 26`, `targetSdk 37`).
 
-- **Al-Qur'an offline penuh:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Bahasa Indonesia, dan tafsir Kemenag RI di-bundle langsung di `assets/quran/` dengan verifikasi `SHA256SUMS.txt`. Pilihan ukuran huruf (Kecil, Normal, Besar, Ekstra) dengan pratinjau langsung.
-- **Kutipan ayat & hadits harian:** 17 kutipan terverifikasi di `assets/daily_quotes.json` (10 ayat Kemenag RI + 7 kutipan matan HR. Bukhari) yang berganti tiap hari secara offline.
-- **Murottal full surat atau per ayat:** 6 pilihan qari resmi EQuran.id (`01`–`06`), bisa diputar online atau diunduh offline baik **full surat** (`audioFull`) maupun **per ayat** (`audio-partial`, satu per satu atau unduh semua ayat sekaligus dengan tombol batalkan). Penyimpanan lokal memakai penulisan atomik (`.part` → `.mp3`) di `noBackupFilesDir`, pemutaran background via `Media3`.
-- **Jadwal sholat offline & widget layar utama:** dihitung lokal dengan `adhan2` (MIT) memakai parameter Kemenag RI (Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat) dari koordinat GPS atau pilihan manual 42 kota Indonesia (`assets/cities.json`), lengkap dengan widget layar utama `PrayerWidgetProvider` (mode terang/gelap).
-- **Setup wizard instalasi pertama:** 4 langkah (tema/Monet & jalur update, lokasi & pratinjau jadwal, izin notifikasi, alarm presisi & baterai latar belakang, serta uji suara adzan & Al-Fatihah).
-- **Alarm adzan & pengingat per waktu:** setiap waktu sholat punya pilihan **Mati**, **Notif saja** (notifikasi biasa tanpa adzan), atau **Adzan** (alarm adzan lengkap via `AdzanService`, jeda murottal bila aktif, tombol **Hentikan**, auto-stop saat selesai), dilengkapi izin baterai latar belakang (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) dan pilihan **4 muazin** (`Nasser al Qatami` bawaan offline + 3 unduh on-demand dari Archive.org) serta **2 pilihan adzan Subuh** (`Misyari Rasyid Al-Afasi` bawaan offline atau ikuti muazin biasa).
-- **Arah kiblat digital offline:** penunjuk arah kiri/kanan + derajat + bar tengah + haptic saat sejajar, memakai `Sensor.TYPE_ROTATION_VECTOR` + koreksi deklinasi `GeomagneticField` dan fallback statis.
-- **Simpan & Setelan terpisah:** tab **Simpan** khusus bookmark & penyimpanan audio offline; tab **Setelan** diklasifikasikan ke 5 menu (**Tampilan**, **Qari & Muazin**, **Notifikasi & Izin**, **Uji Suara**, **Pembaruan & Tentang**) dengan daftar lengkap **6 qari** terlihat langsung.
-- **Desain minimalis (`antislop-ui`):** pill bar navigasi benar-benar mengambang di atas konten, tema adaptif Monet/Material You (Android 12+) dengan fallback palet terang/gelap WCAG AA di [DESIGN.md](DESIGN.md), dan 1 set ikon outline monoline kustom.
+## Fitur (`v0.7.1`)
 
-## Versi & Build CI
+- **Al-Qur'an offline:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, dan 4 ukuran huruf (`Kecil`–`Ekstra`) dengan pratinjau langsung.
+- **Kutipan harian:** 17 kutipan berbahasa Indonesia (10 ayat Kemenag RI + 7 matan HR. Bukhari). Ketuk kartu untuk membaca teks lengkap.
+- **Murottal (6 qari):** streaming atau unduh offline per surat maupun per ayat (dengan unduh massal dan tombol batal). Penulisan file bersifat atomik (`.part` ke `.mp3`) di `noBackupFilesDir`.
+- **Jadwal sholat & widget:** perhitungan offline Kemenag RI memakai `adhan2` dari GPS atau 42 kota Indonesia, lengkap dengan widget layar utama terang/gelap.
+- **Ramadhan, Imsakiyah & Kalender Muslim:** jadwal Imsakiyah 29/30 hari Ramadhan (kolom `Imsak`, `Subuh`, dan `Maghrib` tampil tanpa geser) serta 11 hari besar Islam memakai `HijrahDate` (Umm al-Qura) bawaan Android.
+- **Alarm adzan per waktu:** pilih **Mati**, **Notif saja**, atau **Adzan** untuk setiap waktu sholat. Tersedia 4 muazin reguler (Nasser al Qatami bawaan offline + 3 unduhan Archive.org) dan 2 opsi adzan Subuh (Misyari Rasyid Al-Afasi bawaan offline atau ikuti muazin reguler).
+- **Kiblat digital:** panduan `Putar ke kiri`, `Putar ke kanan`, atau `Lurus ke kiblat` dalam derajat tabular dengan haptic saat sejajar dan koreksi deklinasi magnet.
+- **Setup awal & Setelan:** panduan instalasi 4 langkah (tema, lokasi, izin notifikasi/alarm/baterai, uji suara). Tab **Simpan** memisahkan bookmark dan file offline; tab **Setelan** membagi pengaturan ke **Tampilan**, **Qari & Muazin**, **Notifikasi & Izin**, **Uji Suara**, dan **Pembaruan & Tentang**.
+- **Pembaruan dalam aplikasi:** cek otomatis tiap 6 jam (jalur **Stabil** atau **CI**) dengan verifikasi wajib `SHA256SUMS.txt` sebelum membuka installer APK.
+- **Antarmuka:** floating pill bar yang mendukung geser antar tab, tema Material You (Android 12+) dengan fallback palet terang/gelap WCAG AA di [DESIGN.md](DESIGN.md), ikon adaptif `<monochrome>`, dan 1 set ikon monoline kustom.
 
-- Versi otomatis: `0.7.1-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
-- Build dijalankan manual lewat GitHub Actions (`Build Mushafku APK`, `workflow_dispatch`) dengan opsi `release-signed`, `minified-preview`, atau `debug`, serta `publish_release` (default `true`) yang mengunggah `Mushafku-v<ver>.apk` + `SHA256SUMS.txt` ke GitHub Releases (`--prerelease` otomatis untuk tag `-ci.`). Tidak ada auto-build saat push.
-- Keystore release disimpan di luar repository (backup wajib disimpan aman oleh pemilik). Secrets yang digunakan workflow:
-  - `ANDROID_KEYSTORE_BASE64`
-  - `ANDROID_KEYSTORE_PASSWORD`
-  - `KEY_ALIAS`
-  - `KEY_PASSWORD`
+## Build CI
 
-## Batasan yang Diketahui
+- Skema versi: `0.7.1-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
+- GitHub Actions (`Build Mushafku APK`) hanya berjalan manual lewat `workflow_dispatch` — tidak ada build otomatis saat push.
+- Pilihan `build_mode`: `release-signed` (default), `minified-preview`, atau `debug`. Workflow menjalankan `testDebugUnitTest`, `assembleRelease`, dan `lintDebug` (error blocking), lalu mengunggah APK dan `SHA256SUMS.txt` ke GitHub Releases saat `publish_release=true`.
+- Secret signing yang diperlukan: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `KEY_ALIAS`, dan `KEY_PASSWORD`. Simpan backup keystore di luar repo.
 
-- Android 12+ memerlukan izin **Alarm & pengingat** (`SCHEDULE_EXACT_ALARM`) agar adzan berbunyi tepat menit; jika ditolak, aplikasi fallback ke alarm tidak presisi (`setAndAllowWhileIdle`).
-- Android 14+ membatasi *full-screen intent* untuk aplikasi di luar jam/telepon; tombol **Hentikan** di notifikasi prioritas tinggi tetap berjalan tanpa izin khusus.
-- Font Arab memakai `Amiri` (SIL OFL 1.1) karena halaman unduhan `lajnah.kemenag.go.id` tidak menyediakan tautan langsung `.ttf` untuk skrip otomatis; dapat diganti ke `LPMQ Isep Misbah` secara manual kapan saja.
-- Daftar pilihan kota manual saat ini berisi 42 kota utama/ibu kota provinsi Indonesia (`assets/cities.json`); GPS tetap menghitung koordinat di mana pun di dunia.
+## Batasan
 
-## Lisensi & Atribusi Sumber
+- Tanggal Hijriah memakai kalender Umm al-Qura offline; penetapan awal Ramadhan, Idul Fitri, dan Idul Adha di Indonesia mengikuti sidang isbat Kemenag RI (dapat berbeda ±1 hari).
+- Android 12+ butuh izin **Alarm & pengingat** (`SCHEDULE_EXACT_ALARM`) untuk ketepatan menit adzan. Tanpa izin ini, sistem memakai alarm tidak presisi (`setAndAllowWhileIdle`).
+- Android 14+ membatasi *full-screen intent* untuk alarm di luar aplikasi jam/telepon; notifikasi prioritas tinggi dengan tombol **Hentikan** tetap berjalan.
+- Font Arab memakai `Amiri` (SIL OFL 1.1) karena `lajnah.kemenag.go.id` tidak menyediakan tautan `.ttf` langsung.
+- Pilihan kota manual berisi 42 kota utama Indonesia; GPS bekerja untuk koordinat mana pun.
 
-- **Kode sumber aplikasi:** [GNU General Public License v3.0 (GPL-3.0)](LICENSE). Teks Al-Qur'an, terjemahan, tafsir, font, dan audio mengikuti ketentuan masing-masing sumber di bawah ini.
-- **Teks Al-Qur'an, transliterasi, terjemahan, tafsir, & CDN audio murottal:** Kementerian Agama Republik Indonesia melalui [EQuran.id API v2](https://equran.id) (data dipertahankan apa adanya tanpa modifikasi teks).
-  - `01` Abdullah Al-Juhany
-  - `02` Abdul Muhsin Al-Qasim
-  - `03` Abdurrahman as-Sudais
-  - `04` Ibrahim Al-Dossari
-  - `05` Misyari Rasyid Al-Afasi
-  - `06` Yasser Al-Dosari
-- **Audio adzan (`res/raw/`):** [Adhan Notifications — Archive.org](https://archive.org/details/adhan.notifications) (berlabel `Public Domain Mark 1.0` pada metadata Archive.org; ganti dengan rekaman CC0 langsung dari perekam jika ingin distribusi komersial/luas bebas risiko klaim hak cipta):
-  - `adzan_regular.mp3`: `Nasser_al_Qatami_Adhan.mp3`
-  - `adzan_fajr.mp3`: `Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3`
-- **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL Open Font License 1.1; teks lisensi lengkap di [AMIRI-OFL.txt](app/src/main/assets/licenses/AMIRI-OFL.txt)).
-- **Hadits harian:** kutipan matan HR. Bukhari dari [fawazahmed0/hadith-api](https://github.com/fawazahmed0/hadith-api) (`ind-bukhari`); ayat harian diambil langsung dari snapshot Kemenag RI lokal.
-- **Perhitungan jadwal sholat & arah kiblat:** [`com.batoulapps.adhan:adhan2`](https://github.com/batoulapps/adhan-kotlin) (MIT License).
+## Lisensi & Sumber
+
+- **Kode sumber:** [GNU GPL v3.0](LICENSE). Konten pihak ketiga mengikuti lisensi aslinya.
+- **Al-Qur'an, terjemahan, tafsir & CDN murottal:** Kemenag RI via [EQuran.id API v2](https://equran.id) (`01` Abdullah Al-Juhany, `02` Abdul Muhsin Al-Qasim, `03` Abdurrahman as-Sudais, `04` Ibrahim Al-Dossari, `05` Misyari Rasyid Al-Afasi, `06` Yasser Al-Dosari).
+- **Hadits harian:** kutipan matan HR. Bukhari dari [fawazahmed0/hadith-api](https://github.com/fawazahmed0/hadith-api) (`ind-bukhari`).
+- **Rekaman adzan:** [Adhan Notifications — Archive.org](https://archive.org/details/adhan.notifications) (metadata `Public Domain Mark 1.0`). Untuk distribusi komersial luas, pertimbangkan rekaman CC0 langsung dari perekamnya.
+  - Bawaan offline: `Nasser_al_Qatami_Adhan.mp3`, `Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3`
+  - Unduhan opsional: `Majed_al_Hamathani_Adhan.mp3`, `Ahmed_al_Imadi_Adhan.mp3`, `Mokhtar_Hadj_Slimane_Adhan.mp3`
+- **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL OFL 1.1; teks lisensi di [AMIRI-OFL.txt](app/src/main/assets/licenses/AMIRI-OFL.txt)).
+- **Jadwal sholat & kiblat:** [`com.batoulapps.adhan:adhan2`](https://github.com/batoulapps/adhan-kotlin) (MIT).
