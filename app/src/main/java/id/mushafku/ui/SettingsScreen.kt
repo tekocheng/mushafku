@@ -120,6 +120,7 @@ fun SettingsScreen(
     onSelectRegularMuazin: (String) -> Unit,
     onSelectFajrMuazin: (String) -> Unit,
     onDownloadMuazin: (MuazinInfo) -> Unit,
+    onCancelMuazinDownload: (MuazinInfo) -> Unit,
     onDeleteMuazin: (MuazinInfo) -> Unit,
     onPlayTestQuran: (SurahSummary) -> Unit,
     onDownloadTestQuran: (SurahSummary) -> Unit,
@@ -280,6 +281,7 @@ fun SettingsScreen(
                             onSelectRegularMuazin = onSelectRegularMuazin,
                             onSelectFajrMuazin = onSelectFajrMuazin,
                             onDownloadMuazin = onDownloadMuazin,
+                            onCancelMuazinDownload = onCancelMuazinDownload,
                             onDeleteMuazin = onDeleteMuazin,
                         )
 
@@ -356,6 +358,8 @@ private fun DisplaySettingsContent(
                             preset.label,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                 )
@@ -419,6 +423,7 @@ private fun VoicesSettingsContent(
     onSelectRegularMuazin: (String) -> Unit,
     onSelectFajrMuazin: (String) -> Unit,
     onDownloadMuazin: (MuazinInfo) -> Unit,
+    onCancelMuazinDownload: (MuazinInfo) -> Unit,
     onDeleteMuazin: (MuazinInfo) -> Unit,
 ) {
     val context = LocalContext.current
@@ -505,15 +510,22 @@ private fun VoicesSettingsContent(
                         }
                         if (!muazin.isBundled) {
                             when {
-                                progress != null -> Box(
-                                    modifier = Modifier.size(48.dp),
-                                    contentAlignment = Alignment.Center,
+                                progress != null -> IconButton(
+                                    onClick = { onCancelMuazinDownload(muazin) },
                                 ) {
-                                    CircularProgressIndicator(
-                                        progress = { progress },
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(
+                                            progress = { progress },
+                                            modifier = Modifier.size(26.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Icon(
+                                            painterResource(R.drawable.ic_close),
+                                            contentDescription = "Batalkan unduhan ${muazin.name}",
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                                 available -> IconButton(
                                     onClick = { onDeleteMuazin(muazin) },
@@ -695,26 +707,11 @@ private fun AboutAndUpdateContent(
                 }
                 Switch(checked = autoCheckUpdate, onCheckedChange = onAutoCheckUpdateChange)
             }
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val channels = UpdateChannel.entries
-                channels.forEachIndexed { index, ch ->
-                    SegmentedButton(
-                        selected = updateChannel == ch,
-                        onClick = { onUpdateChannelChange(ch) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = channels.size),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        icon = {},
-                        label = { Text("Jalur ${ch.label}", maxLines = 1) },
-                    )
-                }
-            }
+            UpdateChannelSegmentedRow(
+                updateChannel = updateChannel,
+                onUpdateChannelChange = onUpdateChannelChange,
+                inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            )
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 enabled = !checkingUpdate,

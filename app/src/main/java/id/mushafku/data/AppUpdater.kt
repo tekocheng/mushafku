@@ -95,6 +95,9 @@ object AppUpdater {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    fun shouldAutoCheck(lastSuccessMillis: Long, nowMillis: Long, enabled: Boolean): Boolean =
+        enabled && (nowMillis - lastSuccessMillis >= AUTO_CHECK_INTERVAL_MS)
+
     fun findUpdateFromJson(
         payload: String,
         currentVersionName: String,

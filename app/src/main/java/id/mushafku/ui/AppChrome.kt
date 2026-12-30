@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -79,8 +78,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import id.mushafku.R
 import id.mushafku.data.ThemeMode
+import id.mushafku.data.UpdateChannel
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -320,6 +321,8 @@ fun ThemePreferenceSection(
                             mode.displayLabel(),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                 )
@@ -350,10 +353,47 @@ fun ThemePreferenceSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UpdateChannelSegmentedRow(
+    updateChannel: UpdateChannel,
+    onUpdateChannelChange: (UpdateChannel) -> Unit,
+    inactiveContainerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        val channels = UpdateChannel.entries
+        channels.forEachIndexed { index, ch ->
+            SegmentedButton(
+                selected = updateChannel == ch,
+                onClick = { onUpdateChannelChange(ch) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = channels.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    inactiveContainerColor = inactiveContainerColor,
+                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+                icon = {},
+                label = {
+                    Text(
+                        "Jalur ${ch.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
+}
+
 fun openExactAlarmSettings(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-        data = Uri.parse("package:${context.packageName}")
+        data = "package:${context.packageName}".toUri()
     }
     runCatching { context.startActivity(intent) }
 }
@@ -367,10 +407,10 @@ fun hasNotificationPermission(context: Context): Boolean {
 }
 
 fun launchApkInstaller(context: Context, apkFile: File, onMessage: (String) -> Unit) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+    if (!context.packageManager.canRequestPackageInstalls()) {
         onMessage("Izinkan 'Instal aplikasi tidak dikenal' di Setelan, lalu ketuk Unduh & Pasang lagi.")
         val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-            data = Uri.parse("package:${context.packageName}")
+            data = "package:${context.packageName}".toUri()
         }
         runCatching { context.startActivity(settingsIntent) }
         return

@@ -70,6 +70,7 @@ fun PrayerScreen(
     location: SavedLocation,
     cities: List<CityPreset>,
     alarmModes: Map<PrayerSlot, PrayerAlertMode>,
+    isActive: Boolean = true,
     onSelectCity: (CityPreset) -> Unit,
     onRequestGps: ((Boolean) -> Unit) -> Unit,
     onSetAlarmMode: (PrayerSlot, PrayerAlertMode) -> Unit,
@@ -84,18 +85,28 @@ fun PrayerScreen(
     var pendingNotifRequest by remember { mutableStateOf<Pair<PrayerSlot, PrayerAlertMode>?>(null) }
     var gpsLoading by remember { mutableStateOf(false) }
     var canExact by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                canExact = PrayerScheduler.canScheduleExact(context)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
+                    canExact = PrayerScheduler.canScheduleExact(context)
+                    nowMillis = System.currentTimeMillis()
+                }
+                Lifecycle.Event.ON_PAUSE -> isResumed = false
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isActive, isResumed) {
+        if (!isActive || !isResumed) return@LaunchedEffect
         while (true) {
             nowMillis = System.currentTimeMillis()
             delay(1_000L)

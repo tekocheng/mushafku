@@ -1,0 +1,83 @@
+package id.mushafku.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import id.mushafku.R
+import kotlinx.coroutines.delay
+
+/**
+ * Smooth, touch-blocking opening overlay inspired by KernelSU-Next's centered emblem transition,
+ * adapted with a restrained scale/fade reveal instead of continuous spinning.
+ */
+@Composable
+fun OpeningSplash(onFinished: () -> Unit) {
+    val emblemProgress = remember { Animatable(0f) }
+    val titleProgress = remember { Animatable(0f) }
+    val blockerSource = remember { MutableInteractionSource() }
+
+    LaunchedEffect(Unit) {
+        emblemProgress.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+        titleProgress.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        delay(120L)
+        onFinished()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            // Absorb taps during the intro overlay so touches do not leak to MushafkuApp underneath.
+            .clickable(interactionSource = blockerSource, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_nav_quran),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(72.dp)
+                    .graphicsLayer {
+                        val p = emblemProgress.value
+                        alpha = p
+                        val scale = 0.84f + 0.16f * p
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "Mushafku",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.graphicsLayer {
+                    val p = titleProgress.value
+                    alpha = p
+                    translationY = (1f - p) * 16f
+                },
+            )
+        }
+    }
+}

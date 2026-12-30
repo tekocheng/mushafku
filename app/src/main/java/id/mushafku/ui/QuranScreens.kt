@@ -159,10 +159,10 @@ fun SurahListScreen(
             val lrSurah = surahs.firstOrNull { it.nomor == lastRead.first }
             if (lrSurah != null) {
                 Surface(
+                    onClick = { onOpenSurah(lrSurah.nomor, lastRead.second) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clickable { onOpenSurah(lrSurah.nomor, lastRead.second) },
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = MaterialTheme.shapes.large,
                 ) {
@@ -293,9 +293,8 @@ private fun DailyQuoteCard(
     val kindLabel = if (quote.kind == "ayat") "Ayat Hari Ini" else "Hadits Hari Ini"
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { showFullQuote = true },
+        onClick = { showFullQuote = true },
+        modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.large,
     ) {
@@ -406,6 +405,7 @@ fun SurahReaderScreen(
     var loadError by remember(surahNumber) { mutableStateOf<String?>(null) }
     var tafsirAyat by remember { mutableStateOf<Int?>(null) }
     var showQariDialog by remember { mutableStateOf(false) }
+    var confirmDeleteAllAyahs by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val extra = LocalExtraColors.current
@@ -563,7 +563,7 @@ fun SurahReaderScreen(
                         )
                         Row {
                             if (ayahOfflineCount > 0 && batchAyahStatus == null) {
-                                TextButton(onClick = { onDeleteAllAyahs(localSummary) }) {
+                                TextButton(onClick = { confirmDeleteAllAyahs = true }) {
                                     Text("Hapus ayat", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -640,6 +640,32 @@ fun SurahReaderScreen(
                 }
             }
         }
+    }
+
+    if (confirmDeleteAllAyahs && localSummary != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAllAyahs = false },
+            title = { Text("Hapus audio per ayat?") },
+            text = {
+                Text(
+                    "$ayahOfflineCount file audio ayat ${localSummary.namaLatin} akan dihapus dari perangkat.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteAllAyahs = false }) { Text("Batal") }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDeleteAllAyahs = false
+                        onDeleteAllAyahs(localSummary)
+                    },
+                ) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
     }
 
     if (showQariDialog) {

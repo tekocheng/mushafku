@@ -98,7 +98,7 @@ class AudioDownloader(context: Context) {
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Mushafku/0.2")
+                    setRequestProperty("User-Agent", "Mushafku")
                 }
                 try {
                     val code = conn.responseCode

@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ fun BookmarksScreen(
 ) {
     val extra = LocalExtraColors.current
     var qariStats by remember { mutableStateOf<Map<String, Pair<Int, Long>>?>(null) }
+    var pendingDeleteQari by remember { mutableStateOf<Triple<String, String, Pair<Int, Long>>?>(null) }
 
     LaunchedEffect(audioRevision, downloader) {
         qariStats = withContext(Dispatchers.IO) {
@@ -156,7 +159,11 @@ fun BookmarksScreen(
                             )
                         }
                         if (count > 0) {
-                            IconButton(onClick = { onDeleteQariAudio(qari.id) }) {
+                            IconButton(
+                                onClick = {
+                                    pendingDeleteQari = Triple(qari.id, qari.name, count to bytes)
+                                },
+                            ) {
                                 Icon(
                                     painterResource(R.drawable.ic_trash),
                                     contentDescription = "Hapus semua audio ${qari.name}",
@@ -170,5 +177,33 @@ fun BookmarksScreen(
             }
         }
         Spacer(Modifier.height(floatingBarBottomSpace()))
+    }
+
+    val confirmTarget = pendingDeleteQari
+    if (confirmTarget != null) {
+        val (qariId, qariName, stats) = confirmTarget
+        AlertDialog(
+            onDismissRequest = { pendingDeleteQari = null },
+            title = { Text("Hapus audio $qariName?") },
+            text = {
+                Text(
+                    "${stats.first} file (${AudioDownloader.formatBytes(stats.second)}) akan dihapus dari penyimpanan offline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteQari = null }) { Text("Batal") }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteQari = null
+                        onDeleteQariAudio(qariId)
+                    },
+                ) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
     }
 }

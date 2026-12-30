@@ -120,8 +120,7 @@ jobs:
             gradle --no-daemon --console=plain testDebugUnitTest assembleRelease -PallowDebugSigning=true
           fi
 
-      - name: Run Android Lint (non-blocking)
-        continue-on-error: true
+      - name: Run Android Lint
         run: gradle --no-daemon --console=plain lintDebug
 
       - name: Upload Lint report (if generated)

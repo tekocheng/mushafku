@@ -5,10 +5,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -370,27 +370,10 @@ private fun WizardWelcomeStep(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            UpdateChannel.entries.forEach { ch ->
-                val selected = updateChannel == ch
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    onClick = { onUpdateChannelChange(ch) },
-                    border = BorderStroke(
-                        width = if (selected) 2.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    ),
-                ) {
-                    Text(
-                        ch.label,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+        UpdateChannelSegmentedRow(
+            updateChannel = updateChannel,
+            onUpdateChannelChange = onUpdateChannelChange,
+        )
     }
 }
 
@@ -784,7 +767,7 @@ fun isIgnoringBatteryOptimizations(context: Context): Boolean {
 @SuppressLint("BatteryLife")
 fun openBatteryOptimizationSettings(context: Context) {
     val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-        data = Uri.parse("package:${context.packageName}")
+        data = "package:${context.packageName}".toUri()
     }
     val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     runCatching { context.startActivity(direct) }

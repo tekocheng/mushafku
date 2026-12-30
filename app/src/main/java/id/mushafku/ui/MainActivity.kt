@@ -3,6 +3,7 @@ package id.mushafku.ui
 import android.Manifest
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,8 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,8 +24,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -32,11 +31,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -61,7 +58,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -74,7 +70,6 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import id.mushafku.BuildConfig
-import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.data.AppUpdater
 import id.mushafku.data.AudioDownloader
@@ -97,7 +92,6 @@ import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.ui.theme.MushafkuTheme
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
@@ -112,6 +106,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Keep navigation bar transparent behind the floating pill bar (same approach as KernelSU-Next).
+            window.isNavigationBarContrastEnforced = false
+        }
         AdzanService.ensureChannel(this)
         setContent {
             val context = LocalContext.current
@@ -133,23 +131,37 @@ class MainActivity : ComponentActivity() {
             var showIntro by rememberSaveable { mutableStateOf(animationsEnabled) }
 
             MushafkuTheme(mode = themeMode, dynamicColor = dynamicColor) {
+                val appScale by animateFloatAsState(
+                    targetValue = if (showIntro) 0.985f else 1f,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                    label = "openingAppScale",
+                )
                 // Compose MushafkuApp immediately underneath so local JSON and MediaController load during the intro.
                 Box(modifier = Modifier.fillMaxSize()) {
-                    MushafkuApp(
-                        store = store,
-                        repo = repo,
-                        downloader = downloader,
-                        themeMode = themeMode,
-                        dynamicColorEnabled = dynamicColor,
-                        onThemeChange = {
-                            themeMode = it
-                            store.themeMode = it
-                        },
-                        onDynamicColorChange = {
-                            dynamicColor = it
-                            store.dynamicColorEnabled = it
-                        },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = appScale
+                                scaleY = appScale
+                            },
+                    ) {
+                        MushafkuApp(
+                            store = store,
+                            repo = repo,
+                            downloader = downloader,
+                            themeMode = themeMode,
+                            dynamicColorEnabled = dynamicColor,
+                            onThemeChange = {
+                                themeMode = it
+                                store.themeMode = it
+                            },
+                            onDynamicColorChange = {
+                                dynamicColor = it
+                                store.dynamicColorEnabled = it
+                            },
+                        )
+                    }
                     AnimatedVisibility(
                         visible = showIntro,
                         exit = fadeOut(tween(220)),
@@ -158,50 +170,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * Restrained ~380 ms opening overlay honoring system ANIMATOR_DURATION_SCALE.
- */
-@Composable
-private fun OpeningSplash(onFinished: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
-        delay(100L)
-        onFinished()
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.graphicsLayer {
-                val p = progress.value
-                alpha = p
-                val s = 0.92f + 0.08f * p
-                scaleX = s
-                scaleY = s
-                translationY = (1f - p) * 14f
-            },
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_nav_quran),
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = "Mushafku",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
         }
     }
 }
@@ -250,6 +218,7 @@ private fun MushafkuApp(
     var muazinRev by remember { mutableIntStateOf(0) }
     val downloadProgress = remember { mutableStateMapOf<String, Float>() }
     val muazinProgress = remember { mutableStateMapOf<String, Float>() }
+    val muazinJobs = remember { mutableMapOf<String, Job>() }
     val batchAyahStatus = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     val batchJobs = remember { mutableMapOf<String, Job>() }
 
@@ -338,9 +307,9 @@ private fun MushafkuApp(
         scope.launch {
             val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME, channel)
             checkingUpdate = false
-            store.lastUpdateCheckMillis = System.currentTimeMillis()
             when (result) {
                 is UpdateCheckResult.UpdateFound -> {
+                    store.lastUpdateCheckMillis = System.currentTimeMillis()
                     latestFoundUpdate = result.update
                     updateStatus = "Tersedia ${result.update.tagName}"
                     if (manual || store.dismissedUpdateTag != result.update.tagName) {
@@ -349,11 +318,13 @@ private fun MushafkuApp(
                     }
                 }
                 UpdateCheckResult.UpToDate -> {
+                    store.lastUpdateCheckMillis = System.currentTimeMillis()
                     latestFoundUpdate = null
                     updateStatus = "Sudah versi terbaru (${channel.label})"
                     if (manual) showMessage("Sudah menggunakan versi terbaru.")
                 }
                 is UpdateCheckResult.Failed -> {
+                    // Do not stamp lastUpdateCheckMillis on failure so auto-check retries once back online.
                     updateStatus = result.message
                     if (manual) showMessage(result.message)
                 }
@@ -364,11 +335,10 @@ private fun MushafkuApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, setupCompleted, autoCheckUpdate, updateChannel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && setupCompleted && autoCheckUpdate) {
-                val elapsed = System.currentTimeMillis() - store.lastUpdateCheckMillis
-                if (elapsed >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
-                    runUpdateCheck(manual = false)
-                }
+            if (event == Lifecycle.Event.ON_RESUME && setupCompleted &&
+                AppUpdater.shouldAutoCheck(store.lastUpdateCheckMillis, System.currentTimeMillis(), autoCheckUpdate)
+            ) {
+                runUpdateCheck(manual = false)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -548,25 +518,37 @@ private fun MushafkuApp(
 
     fun downloadMuazin(muazin: MuazinInfo) {
         val url = muazin.downloadUrl ?: return
-        if (muazinProgress.containsKey(muazin.id)) return
+        if (muazinJobs.containsKey(muazin.id)) return
         muazinProgress[muazin.id] = 0f
-        scope.launch {
-            val target = MuazinCatalog.localFile(context, muazin.id)
-            val res = downloader.downloadToTarget(target, url) { p ->
-                mainHandler.post {
-                    if (muazinProgress.containsKey(muazin.id)) muazinProgress[muazin.id] = p
+        muazinJobs[muazin.id] = scope.launch {
+            try {
+                val target = MuazinCatalog.localFile(context, muazin.id)
+                val res = downloader.downloadToTarget(target, url) { p ->
+                    mainHandler.post {
+                        if (muazinProgress.containsKey(muazin.id)) muazinProgress[muazin.id] = p
+                    }
                 }
-            }
-            muazinProgress.remove(muazin.id)
-            res.onSuccess {
-                muazinRev++
-                selectedRegularMuazinId = muazin.id
-                store.selectedRegularMuazinId = muazin.id
-                showMessage("${muazin.name} siap digunakan.")
-            }.onFailure { err ->
-                showMessage("Unduhan gagal: ${err.message ?: "kesalahan jaringan"}")
+                res.onSuccess {
+                    muazinRev++
+                    selectedRegularMuazinId = muazin.id
+                    store.selectedRegularMuazinId = muazin.id
+                    showMessage("${muazin.name} siap digunakan.")
+                }.onFailure { err ->
+                    showMessage("Unduhan gagal: ${err.message ?: "kesalahan jaringan"}")
+                }
+            } finally {
+                muazinJobs.remove(muazin.id)
+                muazinProgress.remove(muazin.id)
             }
         }
+    }
+
+    fun cancelMuazinDownload(muazin: MuazinInfo) {
+        val job = muazinJobs.remove(muazin.id) ?: return
+        job.cancel()
+        muazinProgress.remove(muazin.id)
+        MuazinCatalog.deleteDownloaded(context, muazin.id)
+        showMessage("Unduhan ${muazin.name} dibatalkan.")
     }
 
     fun deleteMuazin(muazin: MuazinInfo) {
@@ -826,6 +808,9 @@ private fun MushafkuApp(
                                 location = savedLocation,
                                 cities = cities,
                                 alarmModes = alarmModes,
+                                isActive = pagerState.currentPage == AppTab.PRAYER.ordinal &&
+                                    currentSurahTarget == null &&
+                                    openSettingsSection == null,
                                 onSelectCity = { city ->
                                     updateLocation(
                                         SavedLocation(
@@ -918,6 +903,7 @@ private fun MushafkuApp(
                                     store.selectedFajrMuazinId = id
                                 },
                                 onDownloadMuazin = ::downloadMuazin,
+                                onCancelMuazinDownload = ::cancelMuazinDownload,
                                 onDeleteMuazin = ::deleteMuazin,
                                 onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
                                 onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },

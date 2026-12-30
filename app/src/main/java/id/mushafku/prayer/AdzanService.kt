@@ -103,11 +103,11 @@ class AdzanService : Service() {
     private fun playRawAdzan(rawResId: Int) {
         releasePlayer()
         runCatching {
-            val afd = resources.openRawResourceFd(rawResId)
             val player = MediaPlayer().apply {
                 setAudioAttributes(alarmAudioAttributes())
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
+                resources.openRawResourceFd(rawResId).use { afd ->
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                }
                 setOnCompletionListener { stopAndCleanup() }
                 setOnErrorListener { _, _, _ ->
                     stopAndCleanup()

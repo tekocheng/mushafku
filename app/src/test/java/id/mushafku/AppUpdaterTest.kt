@@ -118,6 +118,15 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun shouldAutoCheckRespectsToggleAndSixHourWindow() {
+        val now = 10L * 60L * 60L * 1000L
+        assertFalse(AppUpdater.shouldAutoCheck(0L, now, enabled = false))
+        assertTrue(AppUpdater.shouldAutoCheck(0L, now, enabled = true))
+        assertFalse(AppUpdater.shouldAutoCheck(now - 5L * 60L * 60L * 1000L, now, enabled = true))
+        assertTrue(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS, now, enabled = true))
+    }
+
+    @Test
     fun sha256SumsParserExtractsMatchingFileHash() {
         val hash = "a".repeat(64)
         val sums = "$hash  Mushafku-v0.1.0.apk\n${"b".repeat(64)}  other.apk\n"
