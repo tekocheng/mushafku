@@ -436,18 +436,101 @@ private fun MushafkuApp(
         missingMessage = "Audio qari tidak tersedia untuk surat ini.",
     )
 
-    fun playOrToggleAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) = playMediaItem(
-        mediaId = "$qariId:${surah.nomor}:$ayatNumber",
-        localFile = downloader.localAyahFile(qariId, surah.nomor, ayatNumber),
-        fallbackUrl = { surah.audioFull[qariId]?.let { QariCatalog.ayahAudioUrl(it, surah.nomor, ayatNumber) } },
-        title = "${surah.namaLatin} · Ayat $ayatNumber",
-        qariId = qariId,
-        missingMessage = "Audio ayat tidak tersedia untuk qari ini.",
-    )
+    fun buildAyahMediaItem(
+        surah: SurahSummary,
+        ayatNumber: Int,
+        qariId: String,
+        offlineAyahs: Set<Int>?,
+    ): MediaItem? {
+        val localFile = downloader.localAyahFile(qariId, surah.nomor, ayatNumber)
+        val hasLocal = if (offlineAyahs != null) {
+            ayatNumber in offlineAyahs
+        } else {
+            localFile.isFile && localFile.length() > 0L
+        }
+        val uri = if (hasLocal) {
+            localFile.toURI().toString()
+        } else {
+            surah.audioFull[qariId]?.let { QariCatalog.ayahAudioUrl(it, surah.nomor, ayatNumber) }
+                ?: return null
+        }
+        return MediaItem.Builder()
+            .setMediaId("$qariId:${surah.nomor}:$ayatNumber")
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("${surah.namaLatin} · Ayat $ayatNumber")
+                    .setArtist(QariCatalog.byId(qariId).name)
+                    .build(),
+            )
+            .build()
+    }
+
+    fun playSurahPlaylist(
+        surah: SurahSummary,
+        qariId: String,
+        startAyat: Int = 1,
+        toggleIfSameSurah: Boolean = true,
+    ) {
+        val mc = controller ?: run {
+            showMessage("Pemutar audio sedang dimuat. Coba lagi sebentar.")
+            return
+        }
+        val activeId = mc.currentMediaItem?.mediaId
+        if (toggleIfSameSurah && activeId != null &&
+            (activeId == "$qariId:${surah.nomor}" || activeId.startsWith("$qariId:${surah.nomor}:"))
+        ) {
+            if (mc.isPlaying) mc.pause() else mc.play()
+            return
+        }
+        val offlineAyahs = downloader.downloadedAyahNumbers(qariId, surah.nomor)
+        val items = (1..surah.jumlahAyat).mapNotNull { ayat ->
+            buildAyahMediaItem(surah, ayat, qariId, offlineAyahs)
+        }
+        if (items.size < surah.jumlahAyat) {
+            val fullLocal = downloader.localFile(qariId, surah.nomor)
+            if (fullLocal.isFile && fullLocal.length() > 0L) {
+                playOrToggle(surah, qariId)
+                return
+            }
+            if (items.isEmpty()) {
+                showMessage("Audio ayat tidak tersedia untuk qari ini.")
+                return
+            }
+        }
+        val startIndex = (startAyat - 1).coerceIn(0, items.lastIndex)
+        mc.setMediaItems(items, startIndex, 0L)
+        mc.prepare()
+        mc.play()
+    }
+
+    fun playOrToggleAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
+        val mc = controller ?: run {
+            showMessage("Pemutar audio sedang dimuat. Coba lagi sebentar.")
+            return
+        }
+        val targetId = "$qariId:${surah.nomor}:$ayatNumber"
+        if (mc.currentMediaItem?.mediaId == targetId) {
+            if (mc.isPlaying) mc.pause() else mc.play()
+            return
+        }
+        if (audioPlaybackMode == AudioPlaybackMode.AUTO_NEXT) {
+            playSurahPlaylist(surah, qariId, startAyat = ayatNumber, toggleIfSameSurah = false)
+            return
+        }
+        val item = buildAyahMediaItem(surah, ayatNumber, qariId, offlineAyahs = null) ?: run {
+            showMessage("Audio ayat tidak tersedia untuk qari ini.")
+            return
+        }
+        mc.setMediaItem(item)
+        mc.prepare()
+        mc.play()
+    }
 
     SideEffect {
         latestAutoNextRef.value = { endedMediaId ->
-            val endedSurah = endedMediaId?.split(":")?.getOrNull(1)?.toIntOrNull()
+            val endedParts = endedMediaId?.split(":")
+            val endedSurah = endedParts?.getOrNull(1)?.toIntOrNull()
             val counts = latestSurahIndex.associate { it.nomor to it.jumlahAyat }
             val next = nextPlaybackTarget(endedMediaId, counts)
             if (next != null) {
@@ -460,9 +543,9 @@ private fun MushafkuApp(
                         openSurahAyat = nextAyat ?: 0
                     }
                     if (nextAyat != null) {
-                        playOrToggleAyah(nextSurah, nextAyat, qari)
+                        playSurahPlaylist(nextSurah, qari, startAyat = nextAyat, toggleIfSameSurah = false)
                     } else {
-                        playOrToggle(nextSurah, qari)
+                        playSurahPlaylist(nextSurah, qari, startAyat = 1, toggleIfSameSurah = false)
                     }
                 }
             }
@@ -882,7 +965,10 @@ private fun MushafkuApp(
                                 store.audioPlaybackMode = next
                                 showMessage("Mode putar: ${next.label}")
                             },
-                            onPlayToggle = { s -> playOrToggle(s, selectedQariId) },
+                            onPlayToggle = { s -> playSurahPlaylist(s, selectedQariId, startAyat = 1) },
+                            onPlayFromAyat = { s, a ->
+                                playSurahPlaylist(s, selectedQariId, startAyat = a, toggleIfSameSurah = false)
+                            },
                             onDownload = { s -> downloadSurah(s, selectedQariId) },
                             onDeleteAudio = { s ->
                                 if (playback.mediaId == "$selectedQariId:${s.nomor}") controller?.stop()

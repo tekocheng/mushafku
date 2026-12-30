@@ -518,6 +518,7 @@ fun SurahReaderScreen(
     onToggleFullReadMode: () -> Unit,
     onCycleAudioPlaybackMode: () -> Unit,
     onPlayToggle: (SurahSummary) -> Unit,
+    onPlayFromAyat: (SurahSummary, Int) -> Unit,
     onDownload: (SurahSummary) -> Unit,
     onDeleteAudio: (SurahSummary) -> Unit,
     onPlayAyahToggle: (SurahSummary, Int) -> Unit,
@@ -583,9 +584,8 @@ fun SurahReaderScreen(
     }
 
     val currentMediaId = "$selectedQariId:$surahNumber"
-    val isThisPlaying = playback.mediaId == currentMediaId && playback.isPlaying
     val playingAyat = playingAyatForSurah(playback.mediaId, selectedQariId, surahNumber)
-    val isPlayingAyahHere = playingAyat != null && playback.isPlaying
+    val isThisPlaying = (playback.mediaId == currentMediaId || playingAyat != null) && playback.isPlaying
     val lastReadAyat = lastRead?.takeIf { it.first == surahNumber }?.second
     val activeAyat = playingAyat ?: lastReadAyat ?: 1
 
@@ -1027,23 +1027,18 @@ fun SurahReaderScreen(
                             }
                             IconButton(
                                 onClick = {
-                                    when {
-                                        isThisPlaying -> onPlayToggle(localSummary)
-                                        playingAyat != null -> onPlayAyahToggle(localSummary, playingAyat)
-                                        else -> {
-                                            onPlayAyahToggle(localSummary, activeAyat)
-                                            if (audioPlaybackMode != AudioPlaybackMode.AUTO_NEXT) {
-                                                onMessage("Ubah mode putar ke Lanjut untuk auto-scroll.")
-                                            }
-                                        }
+                                    if (isThisPlaying || playingAyat != null) {
+                                        onPlayToggle(localSummary)
+                                    } else {
+                                        onPlayFromAyat(localSummary, activeAyat)
                                     }
                                 },
                             ) {
                                 Icon(
                                     painter = painterResource(
-                                        if (isThisPlaying || isPlayingAyahHere) R.drawable.ic_pause else R.drawable.ic_play,
+                                        if (isThisPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                                     ),
-                                    contentDescription = if (isThisPlaying || isPlayingAyahHere) "Jeda murottal" else "Putar dari ayat $activeAyat",
+                                    contentDescription = if (isThisPlaying) "Jeda murottal" else "Putar dari ayat $activeAyat",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
