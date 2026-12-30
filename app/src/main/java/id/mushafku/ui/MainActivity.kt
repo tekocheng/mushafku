@@ -4,20 +4,26 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -25,9 +31,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -44,12 +52,15 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -59,6 +70,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import id.mushafku.BuildConfig
+import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.data.AppUpdater
 import id.mushafku.data.AudioDownloader
@@ -79,6 +91,7 @@ import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.ui.theme.MushafkuTheme
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
@@ -102,24 +115,91 @@ class MainActivity : ComponentActivity() {
 
             var themeMode by remember { mutableStateOf(store.themeMode) }
             var dynamicColor by remember { mutableStateOf(store.dynamicColorEnabled) }
+            val animationsEnabled = remember(context) {
+                runCatching {
+                    Settings.Global.getFloat(
+                        context.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ) > 0f
+                }.getOrDefault(true)
+            }
+            var showIntro by rememberSaveable { mutableStateOf(animationsEnabled) }
 
             MushafkuTheme(mode = themeMode, dynamicColor = dynamicColor) {
-                MushafkuApp(
-                    store = store,
-                    repo = repo,
-                    downloader = downloader,
-                    themeMode = themeMode,
-                    dynamicColorEnabled = dynamicColor,
-                    onThemeChange = {
-                        themeMode = it
-                        store.themeMode = it
+                AnimatedContent(
+                    targetState = showIntro,
+                    transitionSpec = {
+                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.985f, animationSpec = tween(260))) togetherWith
+                            fadeOut(tween(180))
                     },
-                    onDynamicColorChange = {
-                        dynamicColor = it
-                        store.dynamicColorEnabled = it
-                    },
-                )
+                    label = "openingTransition",
+                ) { introVisible ->
+                    if (introVisible) {
+                        OpeningSplash(onFinished = { showIntro = false })
+                    } else {
+                        MushafkuApp(
+                            store = store,
+                            repo = repo,
+                            downloader = downloader,
+                            themeMode = themeMode,
+                            dynamicColorEnabled = dynamicColor,
+                            onThemeChange = {
+                                themeMode = it
+                                store.themeMode = it
+                            },
+                            onDynamicColorChange = {
+                                dynamicColor = it
+                                store.dynamicColorEnabled = it
+                            },
+                        )
+                    }
+                }
             }
+        }
+    }
+}
+
+/**
+ * Restrained ~460 ms opening transition honoring system ANIMATOR_DURATION_SCALE.
+ */
+@Composable
+private fun OpeningSplash(onFinished: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+        delay(180L)
+        onFinished()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.graphicsLayer {
+                val p = progress.value
+                alpha = p
+                val s = 0.92f + 0.08f * p
+                scaleX = s
+                scaleY = s
+                translationY = (1f - p) * 14f
+            },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_nav_quran),
+                contentDescription = null,
+                modifier = Modifier.size(56.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "Mushafku",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
         }
     }
 }
