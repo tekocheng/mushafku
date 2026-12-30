@@ -1,6 +1,7 @@
 package id.mushafku.data
 
 import android.content.Context
+import androidx.core.content.edit
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerSlot
@@ -28,13 +29,13 @@ class UserStore(context: Context) {
 
     var selectedQariId: String
         get() = prefs.getString(KEY_QARI, QariCatalog.DEFAULT_ID) ?: QariCatalog.DEFAULT_ID
-        set(value) = prefs.edit().putString(KEY_QARI, value).apply()
+        set(value) = prefs.edit { putString(KEY_QARI, value) }
 
     var themeMode: ThemeMode
         get() = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
-        set(value) = prefs.edit().putString(KEY_THEME, value.name).apply()
+        set(value) = prefs.edit { putString(KEY_THEME, value.name) }
 
     var lastRead: Pair<Int, Int>?
         get() {
@@ -44,7 +45,7 @@ class UserStore(context: Context) {
         }
         set(value) {
             if (value == null) return
-            prefs.edit().putInt(KEY_LAST_SURAH, value.first).putInt(KEY_LAST_AYAT, value.second).apply()
+            prefs.edit { putInt(KEY_LAST_SURAH, value.first).putInt(KEY_LAST_AYAT, value.second) }
         }
 
     var savedLocation: SavedLocation
@@ -55,17 +56,17 @@ class UserStore(context: Context) {
             }
             return DEFAULT_LOCATION
         }
-        set(value) = prefs.edit().putString(KEY_LOCATION, json.encodeToString(value)).apply()
+        set(value) = prefs.edit { putString(KEY_LOCATION, json.encodeToString(value)) }
 
     var selectedRegularMuazinId: String
         get() = prefs.getString(KEY_MUAZIN_REGULAR, MuazinCatalog.DEFAULT_REGULAR_ID)
             ?: MuazinCatalog.DEFAULT_REGULAR_ID
-        set(value) = prefs.edit().putString(KEY_MUAZIN_REGULAR, value).apply()
+        set(value) = prefs.edit { putString(KEY_MUAZIN_REGULAR, value) }
 
     var selectedFajrMuazinId: String
         get() = prefs.getString(KEY_MUAZIN_FAJR, MuazinCatalog.DEFAULT_FAJR_ID)
             ?: MuazinCatalog.DEFAULT_FAJR_ID
-        set(value) = prefs.edit().putString(KEY_MUAZIN_FAJR, value).apply()
+        set(value) = prefs.edit { putString(KEY_MUAZIN_FAJR, value) }
 
     fun getAlarmModes(): Map<PrayerSlot, PrayerAlertMode> {
         val raw = prefs.getString(KEY_ALARM_MODES, null)
@@ -87,40 +88,40 @@ class UserStore(context: Context) {
 
     private fun saveAlarmModes(modes: Map<PrayerSlot, PrayerAlertMode>) {
         val raw = modes.entries.associate { it.key.key to it.value.name }
-        prefs.edit().putString(KEY_ALARM_MODES, json.encodeToString(raw)).apply()
+        prefs.edit { putString(KEY_ALARM_MODES, json.encodeToString(raw)) }
     }
 
     var updateChannel: UpdateChannel
         get() = runCatching {
             UpdateChannel.valueOf(prefs.getString(KEY_UPDATE_CHANNEL, UpdateChannel.STABLE.name) ?: UpdateChannel.STABLE.name)
         }.getOrDefault(UpdateChannel.STABLE)
-        set(value) = prefs.edit().putString(KEY_UPDATE_CHANNEL, value.name).apply()
+        set(value) = prefs.edit { putString(KEY_UPDATE_CHANNEL, value.name) }
 
     var autoCheckUpdate: Boolean
         get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
-        set(value) = prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_AUTO_CHECK_UPDATE, value) }
 
     var lastUpdateCheckMillis: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
-        set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
+        set(value) = prefs.edit { putLong(KEY_LAST_UPDATE_CHECK, value) }
 
     var dismissedUpdateTag: String?
         get() = prefs.getString(KEY_DISMISSED_UPDATE_TAG, null)
-        set(value) = prefs.edit().putString(KEY_DISMISSED_UPDATE_TAG, value).apply()
+        set(value) = prefs.edit { putString(KEY_DISMISSED_UPDATE_TAG, value) }
 
     var setupCompleted: Boolean
         get() = prefs.getBoolean(KEY_SETUP_COMPLETED, false)
-        set(value) = prefs.edit().putBoolean(KEY_SETUP_COMPLETED, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SETUP_COMPLETED, value) }
 
     var dynamicColorEnabled: Boolean
         get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, true)
-        set(value) = prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, value) }
 
     var fontSizePreset: FontSizePreset
         get() = runCatching {
             FontSizePreset.valueOf(prefs.getString(KEY_FONT_SIZE, FontSizePreset.NORMAL.name) ?: FontSizePreset.NORMAL.name)
         }.getOrDefault(FontSizePreset.NORMAL)
-        set(value) = prefs.edit().putString(KEY_FONT_SIZE, value.name).apply()
+        set(value) = prefs.edit { putString(KEY_FONT_SIZE, value.name) }
 
     fun getBookmarks(): List<BookmarkEntry> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
@@ -135,13 +136,13 @@ class UserStore(context: Context) {
         } else {
             current.add(0, entry)
         }
-        prefs.edit().putString(KEY_BOOKMARKS, json.encodeToString(current)).apply()
+        prefs.edit { putString(KEY_BOOKMARKS, json.encodeToString(current)) }
         return current
     }
 
     fun removeBookmark(surah: Int, ayat: Int): List<BookmarkEntry> {
         val updated = getBookmarks().filterNot { it.surah == surah && it.ayat == ayat }
-        prefs.edit().putString(KEY_BOOKMARKS, json.encodeToString(updated)).apply()
+        prefs.edit { putString(KEY_BOOKMARKS, json.encodeToString(updated)) }
         return updated
     }
 

@@ -150,5 +150,7 @@ class PrayerAndQiblaTest {
         assertTrue(events.any { it.title.contains("Idul Fitri") && it.hijriLabel == "1 Syawal" })
         assertTrue(events.any { it.title.contains("Idul Adha") && it.hijriLabel == "10 Dzulhijjah" })
         assertEquals(events.map { it.startDate }, events.map { it.startDate }.sorted())
+        assertEquals("Lokasi GPS", SavedLocation("GPS (-6.209, 106.846)", -6.209, 106.846, "Asia/Jakarta", isGps = true).shortLabel())
+        assertEquals("Jakarta", jakarta.shortLabel())
     }
 }

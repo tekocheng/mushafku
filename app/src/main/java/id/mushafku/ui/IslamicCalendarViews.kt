@@ -73,7 +73,7 @@ fun ImsakiyahView(
 
     YearSelectorCard(
         title = "Ramadhan $ramadhanYear H",
-        subtitle = "${location.label.substringBefore(',')} · $statusText",
+        subtitle = "${location.shortLabel()} · $statusText",
         year = ramadhanYear,
         onYearChange = onYearChange,
     )
@@ -149,8 +149,14 @@ fun MuslimCalendarView(
     val extra = LocalExtraColors.current
     val todayHijri = remember(today) { IslamicCalendar.toHijri(today) }
     val events = remember(hijriYear) { IslamicCalendar.eventsForYear(hijriYear) }
-    val nextEvent = remember(events, today) {
+    val nextEvent = remember(events, today, hijriYear, todayHijri.year) {
         events.firstOrNull { !it.endDate.isBefore(today) }
+            ?: if (hijriYear == todayHijri.year && hijriYear < IslamicCalendar.MAX_SUPPORTED_YEAR) {
+                // Keep countdown useful after Hari Tasyrik during the last ~16 days of Dzulhijjah.
+                IslamicCalendar.eventsForYear(hijriYear + 1).firstOrNull()
+            } else {
+                null
+            }
     }
 
     YearSelectorCard(

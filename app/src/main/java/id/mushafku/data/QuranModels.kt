@@ -62,7 +62,10 @@ data class SavedLocation(
     val lon: Double,
     val tz: String,
     val isGps: Boolean = false,
-)
+) {
+    fun shortLabel(): String =
+        if (isGps) "Lokasi GPS" else label.substringBefore(',').trim()
+}
 
 @Serializable
 data class BookmarkEntry(

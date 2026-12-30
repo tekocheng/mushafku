@@ -85,7 +85,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.widget_prayer).apply {
                 setOnClickPendingIntent(R.id.widget_root, pending)
-                setTextViewText(R.id.widget_location, location.label.substringBefore(','))
+                setTextViewText(R.id.widget_location, location.shortLabel())
                 setTextViewText(
                     R.id.widget_next,
                     "${next.slot.label} ${schedule.formatTime(next.epochMillis)}",
