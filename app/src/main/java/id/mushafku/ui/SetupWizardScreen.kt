@@ -67,6 +67,7 @@ import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
 import id.mushafku.prayer.AdzanService
+import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
@@ -83,7 +84,7 @@ fun SetupWizardScreen(
     updateChannel: UpdateChannel,
     location: SavedLocation,
     cities: List<CityPreset>,
-    enabledAlarms: Set<String>,
+    alarmModes: Map<PrayerSlot, PrayerAlertMode>,
     alFatihah: SurahSummary?,
     selectedQariId: String,
     downloader: AudioDownloader,
@@ -219,7 +220,7 @@ fun SetupWizardScreen(
                     notifGranted = notifGranted,
                     exactAllowed = exactAllowed,
                     batteryAllowed = batteryAllowed,
-                    allAlarmsEnabled = enabledAlarms.size == PrayerSlot.entries.size,
+                    allAlarmsEnabled = alarmModes.values.all { it == PrayerAlertMode.ADZAN },
                     onRequestNotif = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -592,7 +593,7 @@ private fun WizardPermissionsStep(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Aktifkan alarm 5 waktu sholat", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Bisa diubah per waktu nanti di tab Sholat.",
+                    "Bisa diatur per waktu (Mati / Notif saja / Adzan) di tab Sholat.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -740,18 +741,22 @@ fun AudioTestSection(
 
             HorizontalDivider(color = extra.divider)
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showQariDialog = true }
-                    .padding(vertical = 2.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Audio Al-Qur'an (Al-Fatihah)", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${QariCatalog.byId(selectedQariId).name} · ${if (isDownloaded) "Siap offline" else "Streaming online"} · Ketuk ganti qari",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Audio Al-Qur'an (Al-Fatihah)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${QariCatalog.byId(selectedQariId).name} · ${if (isDownloaded) "Siap offline" else "Streaming online"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { showQariDialog = true }) {
+                    Text("Ganti Qari")
+                }
             }
             if (downloadProgress != null) {
                 LinearProgressIndicator(

@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -58,8 +59,8 @@ import id.mushafku.data.UpdateChannel
 import id.mushafku.data.UpdateCheckResult
 import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
+import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerScheduler
-import id.mushafku.prayer.PrayerSlot
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.ui.theme.MushafkuTheme
 import kotlinx.coroutines.Job
@@ -124,16 +125,19 @@ private fun MushafkuApp(
 
     var activeTab by remember { mutableStateOf(AppTab.QURAN) }
     var openSurah by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
+    var openSettingsSection by remember { mutableStateOf<SettingsSection?>(null) }
     var surahIndex by remember { mutableStateOf<List<SurahSummary>>(emptyList()) }
     var cities by remember { mutableStateOf<List<CityPreset>>(emptyList()) }
     var dailyQuotes by remember { mutableStateOf<List<DailyQuote>>(emptyList()) }
     var indexError by remember { mutableStateOf<String?>(null) }
 
     var selectedQariId by remember { mutableStateOf(store.selectedQariId) }
+    var selectedRegularMuazinId by remember { mutableStateOf(store.selectedRegularMuazinId) }
+    var selectedFajrMuazinId by remember { mutableStateOf(store.selectedFajrMuazinId) }
     var bookmarks by remember { mutableStateOf(store.getBookmarks()) }
     var lastRead by remember { mutableStateOf(store.lastRead) }
     var savedLocation by remember { mutableStateOf(store.savedLocation) }
-    var enabledAlarms by remember { mutableStateOf(store.enabledAlarms) }
+    var alarmModes by remember { mutableStateOf(store.getAlarmModes()) }
     var audioRevision by remember { mutableIntStateOf(0) }
     val downloadProgress = remember { mutableStateMapOf<String, Float>() }
     val batchAyahStatus = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
@@ -425,7 +429,7 @@ private fun MushafkuApp(
     fun updateLocation(newLoc: SavedLocation) {
         savedLocation = newLoc
         store.savedLocation = newLoc
-        if (enabledAlarms.isNotEmpty()) {
+        if (alarmModes.values.any { it != PrayerAlertMode.OFF }) {
             PrayerScheduler.rescheduleAll(context)
         }
         PrayerWidgetProvider.updateAll(context)
@@ -460,22 +464,20 @@ private fun MushafkuApp(
     }
 
     val currentSurahTarget = openSurah
+    val showFloatingBar = setupCompleted && currentSurahTarget == null && openSettingsSection == null
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (setupCompleted && currentSurahTarget == null) {
-                FloatingPillNavBar(
-                    activeTab = activeTab,
-                    onSelectTab = { activeTab = it },
-                )
-            }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier.padding(bottom = if (showFloatingBar) 88.dp else 0.dp),
+            )
         },
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(top = padding.calculateTopPadding()),
         ) {
             if (!setupCompleted) {
                 SetupWizardScreen(
@@ -484,7 +486,7 @@ private fun MushafkuApp(
                     updateChannel = updateChannel,
                     location = savedLocation,
                     cities = cities,
-                    enabledAlarms = enabledAlarms,
+                    alarmModes = alarmModes,
                     alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
                     selectedQariId = selectedQariId,
                     downloader = downloader,
@@ -512,9 +514,10 @@ private fun MushafkuApp(
                     },
                     onRequestGps = { onDone -> fetchGpsLocation(onDone) },
                     onSetAllAlarms = { enabled ->
-                        val updated = if (enabled) PrayerSlot.entries.map { it.key }.toSet() else emptySet()
-                        enabledAlarms = updated
-                        store.enabledAlarms = updated
+                        val updated = store.setAllAlarmModes(
+                            if (enabled) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF,
+                        )
+                        alarmModes = updated
                         PrayerScheduler.rescheduleAll(context)
                     },
                     onSelectQari = { id ->
@@ -526,7 +529,9 @@ private fun MushafkuApp(
                     onFinish = {
                         store.setupCompleted = true
                         setupCompleted = true
-                        if (enabledAlarms.isNotEmpty()) PrayerScheduler.rescheduleAll(context)
+                        if (alarmModes.values.any { it != PrayerAlertMode.OFF }) {
+                            PrayerScheduler.rescheduleAll(context)
+                        }
                     },
                     onMessage = ::showMessage,
                 )
@@ -600,7 +605,7 @@ private fun MushafkuApp(
                     AppTab.PRAYER -> PrayerScreen(
                         location = savedLocation,
                         cities = cities,
-                        enabledAlarms = enabledAlarms,
+                        alarmModes = alarmModes,
                         onSelectCity = { city ->
                             updateLocation(
                                 SavedLocation(
@@ -613,10 +618,8 @@ private fun MushafkuApp(
                             )
                         },
                         onRequestGps = { onDone -> fetchGpsLocation(onDone) },
-                        onToggleAlarm = { slotKey, enabled ->
-                            val updated = if (enabled) enabledAlarms + slotKey else enabledAlarms - slotKey
-                            enabledAlarms = updated
-                            store.enabledAlarms = updated
+                        onSetAlarmMode = { slot, mode ->
+                            alarmModes = store.setAlarmMode(slot, mode)
                             PrayerScheduler.rescheduleAll(context)
                         },
                         onMessage = ::showMessage,
@@ -626,21 +629,11 @@ private fun MushafkuApp(
                         location = savedLocation,
                     )
 
-                    AppTab.SAVED -> SavedSettingsScreen(
+                    AppTab.SAVED -> BookmarksScreen(
                         bookmarks = bookmarks,
                         downloader = downloader,
                         selectedQariId = selectedQariId,
                         audioRevision = audioRevision,
-                        themeMode = themeMode,
-                        dynamicColorEnabled = dynamicColorEnabled,
-                        fontSizePreset = fontSizePreset,
-                        updateChannel = updateChannel,
-                        autoCheckUpdate = autoCheckUpdate,
-                        checkingUpdate = checkingUpdate,
-                        updateStatus = updateStatus,
-                        alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
-                        playback = playback,
-                        testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
                         onOpenBookmark = { bm ->
                             activeTab = AppTab.QURAN
                             openSurah = bm.surah to bm.ayat
@@ -654,12 +647,46 @@ private fun MushafkuApp(
                             audioRevision++
                             showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
                         },
+                    )
+
+                    AppTab.SETTINGS -> SettingsScreen(
+                        section = openSettingsSection,
+                        onOpenSection = { openSettingsSection = it },
+                        themeMode = themeMode,
+                        dynamicColorEnabled = dynamicColorEnabled,
+                        fontSizePreset = fontSizePreset,
+                        selectedQariId = selectedQariId,
+                        selectedRegularMuazinId = selectedRegularMuazinId,
+                        selectedFajrMuazinId = selectedFajrMuazinId,
+                        downloader = downloader,
+                        audioRevision = audioRevision,
+                        alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
+                        playback = playback,
+                        testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
+                        updateChannel = updateChannel,
+                        autoCheckUpdate = autoCheckUpdate,
+                        checkingUpdate = checkingUpdate,
+                        updateStatus = updateStatus,
                         onThemeChange = onThemeChange,
                         onDynamicColorChange = onDynamicColorChange,
                         onFontSizeChange = { preset ->
                             fontSizePreset = preset
                             store.fontSizePreset = preset
                         },
+                        onSelectQari = { id ->
+                            selectedQariId = id
+                            store.selectedQariId = id
+                        },
+                        onSelectRegularMuazin = { id ->
+                            selectedRegularMuazinId = id
+                            store.selectedRegularMuazinId = id
+                        },
+                        onSelectFajrMuazin = { id ->
+                            selectedFajrMuazinId = id
+                            store.selectedFajrMuazinId = id
+                        },
+                        onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
+                        onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
                         onUpdateChannelChange = { ch ->
                             updateChannel = ch
                             store.updateChannel = ch
@@ -671,14 +698,19 @@ private fun MushafkuApp(
                             store.autoCheckUpdate = enabled
                         },
                         onCheckUpdateNow = { runUpdateCheck(manual = true) },
-                        onSelectQari = { id ->
-                            selectedQariId = id
-                            store.selectedQariId = id
-                        },
-                        onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
-                        onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
+                        onMessage = ::showMessage,
                     )
                 }
+            }
+            if (showFloatingBar) {
+                FloatingPillNavBar(
+                    activeTab = activeTab,
+                    onSelectTab = {
+                        openSettingsSection = null
+                        activeTab = it
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

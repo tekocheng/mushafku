@@ -15,6 +15,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
+import id.mushafku.data.UserStore
 import id.mushafku.ui.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,7 +49,7 @@ class AdzanService : Service() {
         _isRunning.value = true
         QuranPlaybackService.pauseIfPlaying()
         acquireWakeLock()
-        playAdzan(if (slot.isFajr) R.raw.adzan_fajr else R.raw.adzan_regular)
+        playSelectedAdzan(slot)
         return START_NOT_STICKY
     }
 
@@ -61,17 +62,47 @@ class AdzanService : Service() {
         }
     }
 
-    private fun playAdzan(rawResId: Int) {
+    private fun playSelectedAdzan(slot: PrayerSlot) {
+        val store = UserStore(this)
+        if (slot.isFajr && store.selectedFajrMuazinId == MuazinCatalog.DEFAULT_FAJR_ID) {
+            playRawAdzan(R.raw.adzan_fajr)
+            return
+        }
+        val regularId = store.selectedRegularMuazinId
+        val localFile = MuazinCatalog.localFile(this, regularId)
+        if (regularId != MuazinCatalog.DEFAULT_REGULAR_ID && localFile.isFile && localFile.length() > 0L) {
+            playFileAdzan(localFile.absolutePath)
+        } else {
+            playRawAdzan(R.raw.adzan_regular)
+        }
+    }
+
+    private fun playFileAdzan(path: String) {
+        releasePlayer()
+        runCatching {
+            val player = MediaPlayer().apply {
+                setAudioAttributes(alarmAudioAttributes())
+                setDataSource(path)
+                setOnCompletionListener { stopAndCleanup() }
+                setOnErrorListener { _, _, _ ->
+                    playRawAdzan(R.raw.adzan_regular)
+                    true
+                }
+                prepare()
+                start()
+            }
+            mediaPlayer = player
+        }.onFailure {
+            playRawAdzan(R.raw.adzan_regular)
+        }
+    }
+
+    private fun playRawAdzan(rawResId: Int) {
         releasePlayer()
         runCatching {
             val afd = resources.openRawResourceFd(rawResId)
             val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build(),
-                )
+                setAudioAttributes(alarmAudioAttributes())
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
                 setOnCompletionListener { stopAndCleanup() }
@@ -87,6 +118,12 @@ class AdzanService : Service() {
             stopAndCleanup()
         }
     }
+
+    private fun alarmAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
 
     private fun buildNotification(slot: PrayerSlot, isTest: Boolean) =
         NotificationCompat.Builder(this, CHANNEL_ID)
@@ -145,7 +182,9 @@ class AdzanService : Service() {
 
     companion object {
         const val CHANNEL_ID = "adzan_alarm"
+        const val REMINDER_CHANNEL_ID = "prayer_reminder"
         const val NOTIF_ID = 4101
+        const val REMINDER_NOTIF_ID_BASE = 4200
         const val EXTRA_IS_TEST = "is_test"
 
         private val _isRunning = MutableStateFlow(false)
@@ -169,18 +208,50 @@ class AdzanService : Service() {
 
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.notif_channel_adzan),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = context.getString(R.string.notif_channel_adzan_desc)
-                // Audio is played by AdzanService via USAGE_ALARM so it can be dismissed cleanly.
-                setSound(null, null)
-                enableVibration(true)
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.notif_channel_adzan),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = context.getString(R.string.notif_channel_adzan_desc)
+                    // Audio is played by AdzanService via USAGE_ALARM so it can be dismissed cleanly.
+                    setSound(null, null)
+                    enableVibration(true)
+                }
+                nm.createNotificationChannel(channel)
             }
-            nm.createNotificationChannel(channel)
+            if (nm.getNotificationChannel(REMINDER_CHANNEL_ID) == null) {
+                val reminder = NotificationChannel(
+                    REMINDER_CHANNEL_ID,
+                    context.getString(R.string.notif_channel_reminder),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = context.getString(R.string.notif_channel_reminder_desc)
+                }
+                nm.createNotificationChannel(reminder)
+            }
+        }
+
+        fun showNormalReminder(context: Context, slot: PrayerSlot) {
+            ensureChannel(context)
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val openApp = PendingIntent.getActivity(
+                context,
+                2003 + slot.ordinal,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notif = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_nav_prayer)
+                .setContentTitle("Waktu ${slot.label}")
+                .setContentText("Saatnya menunaikan sholat ${slot.label}.")
+                .setAutoCancel(true)
+                .setContentIntent(openApp)
+                .build()
+            nm.notify(REMINDER_NOTIF_ID_BASE + slot.ordinal, notif)
         }
 
         fun stopPendingIntent(context: Context): PendingIntent {

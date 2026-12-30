@@ -1,6 +1,9 @@
 package id.mushafku.data
 
 import android.content.Context
+import id.mushafku.prayer.MuazinCatalog
+import id.mushafku.prayer.PrayerAlertMode
+import id.mushafku.prayer.PrayerSlot
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -54,9 +57,50 @@ class UserStore(context: Context) {
         }
         set(value) = prefs.edit().putString(KEY_LOCATION, json.encodeToString(value)).apply()
 
-    var enabledAlarms: Set<String>
-        get() = prefs.getStringSet(KEY_ALARMS, emptySet())?.toSet() ?: emptySet()
-        set(value) = prefs.edit().putStringSet(KEY_ALARMS, value.toSet()).apply()
+    var selectedRegularMuazinId: String
+        get() = prefs.getString(KEY_MUAZIN_REGULAR, MuazinCatalog.DEFAULT_REGULAR_ID)
+            ?: MuazinCatalog.DEFAULT_REGULAR_ID
+        set(value) = prefs.edit().putString(KEY_MUAZIN_REGULAR, value).apply()
+
+    var selectedFajrMuazinId: String
+        get() = prefs.getString(KEY_MUAZIN_FAJR, MuazinCatalog.DEFAULT_FAJR_ID)
+            ?: MuazinCatalog.DEFAULT_FAJR_ID
+        set(value) = prefs.edit().putString(KEY_MUAZIN_FAJR, value).apply()
+
+    fun getAlarmModes(): Map<PrayerSlot, PrayerAlertMode> {
+        val raw = prefs.getString(KEY_ALARM_MODES, null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val map = json.decodeFromString<Map<String, String>>(raw)
+                return PrayerSlot.entries.associateWith { slot ->
+                    runCatching { PrayerAlertMode.valueOf(map[slot.key] ?: PrayerAlertMode.OFF.name) }
+                        .getOrDefault(PrayerAlertMode.OFF)
+                }
+            }
+        }
+        // Migrate legacy boolean alarm set so upgraded users keep their adzan preferences.
+        val legacy = prefs.getStringSet(KEY_ALARMS, emptySet())?.toSet() ?: emptySet()
+        return PrayerSlot.entries.associateWith { slot ->
+            if (slot.key in legacy) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF
+        }
+    }
+
+    fun setAlarmMode(slot: PrayerSlot, mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> {
+        val updated = getAlarmModes().toMutableMap().apply { put(slot, mode) }
+        saveAlarmModes(updated)
+        return updated
+    }
+
+    fun setAllAlarmModes(mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> {
+        val updated = PrayerSlot.entries.associateWith { mode }
+        saveAlarmModes(updated)
+        return updated
+    }
+
+    private fun saveAlarmModes(modes: Map<PrayerSlot, PrayerAlertMode>) {
+        val raw = modes.entries.associate { it.key.key to it.value.name }
+        prefs.edit().putString(KEY_ALARM_MODES, json.encodeToString(raw)).apply()
+    }
 
     var updateChannel: UpdateChannel
         get() = runCatching {
@@ -127,6 +171,9 @@ class UserStore(context: Context) {
         private const val KEY_LAST_AYAT = "last_ayat"
         private const val KEY_LOCATION = "saved_location"
         private const val KEY_ALARMS = "enabled_alarms"
+        private const val KEY_ALARM_MODES = "alarm_modes_json"
+        private const val KEY_MUAZIN_REGULAR = "muazin_regular_id"
+        private const val KEY_MUAZIN_FAJR = "muazin_fajr_id"
         private const val KEY_BOOKMARKS = "bookmarks_json"
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"

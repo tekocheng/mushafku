@@ -209,7 +209,7 @@ fun SurahListScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = FloatingBarBottomSpace),
             ) {
                 items(filtered, key = { it.nomor }) { surah ->
                     val offlineReady = remember(surah.nomor, selectedQariId, audioRevision) {
@@ -460,13 +460,16 @@ fun SurahReaderScreen(
                             Text(
                                 when {
                                     downloadProgress != null -> "Unduh full ${(downloadProgress * 100).toInt()}%"
-                                    isDownloaded -> "Full offline · Ketuk ganti qari"
+                                    isDownloaded -> "Full offline"
                                     playback.mediaId == currentMediaId && playback.isBuffering -> "Memuat audio..."
-                                    else -> "Full online · Ketuk ganti qari"
+                                    else -> "Full online"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        TextButton(onClick = { showQariDialog = true }) {
+                            Text("Ganti Qari")
                         }
                         if (isDownloaded) {
                             IconButton(onClick = { onDeleteAudio(localSummary) }) {

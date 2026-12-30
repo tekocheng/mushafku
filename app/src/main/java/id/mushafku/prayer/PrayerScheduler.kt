@@ -29,6 +29,12 @@ enum class PrayerSlot(val key: String, val label: String, val requestCode: Int, 
     ISYA("isya", "Isya", 1005),
 }
 
+enum class PrayerAlertMode(val label: String, val description: String) {
+    OFF("Mati", "Tidak ada pengingat"),
+    SILENT("Notif saja", "Notifikasi biasa tanpa adzan"),
+    ADZAN("Adzan", "Alarm suara adzan lengkap"),
+}
+
 data class DailySchedule(
     val date: LocalDate,
     val zoneId: ZoneId,
@@ -107,6 +113,7 @@ object PrayerScheduler {
     const val ACTION_TRIGGER_ADZAN = "id.mushafku.action.TRIGGER_ADZAN"
     const val ACTION_STOP_ADZAN = "id.mushafku.action.STOP_ADZAN"
     const val EXTRA_SLOT_KEY = "slot_key"
+    const val EXTRA_ALERT_MODE = "alert_mode"
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -117,7 +124,7 @@ object PrayerScheduler {
     fun rescheduleAll(context: Context) {
         val store = UserStore(context)
         val location = store.savedLocation
-        val enabled = store.enabledAlarms
+        val modes = store.getAlarmModes()
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
         val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
@@ -127,9 +134,10 @@ object PrayerScheduler {
         val exact = canScheduleExact(context)
 
         PrayerSlot.entries.forEach { slot ->
-            val pi = triggerPendingIntent(context, slot)
+            val pi = triggerPendingIntent(context, slot, modes[slot] ?: PrayerAlertMode.OFF)
             am.cancel(pi)
-            if (slot.key !in enabled) return@forEach
+            val mode = modes[slot] ?: PrayerAlertMode.OFF
+            if (mode == PrayerAlertMode.OFF) return@forEach
             val todayTime = todaySchedule.prayers.getValue(slot)
             val targetTime = if (todayTime > now + 5_000L) todayTime else tomorrowSchedule.prayers.getValue(slot)
             if (exact) {
@@ -140,10 +148,15 @@ object PrayerScheduler {
         }
     }
 
-    fun triggerPendingIntent(context: Context, slot: PrayerSlot): PendingIntent {
+    fun triggerPendingIntent(
+        context: Context,
+        slot: PrayerSlot,
+        mode: PrayerAlertMode = PrayerAlertMode.ADZAN,
+    ): PendingIntent {
         val intent = Intent(context, AdzanReceiver::class.java).apply {
             action = ACTION_TRIGGER_ADZAN
             putExtra(EXTRA_SLOT_KEY, slot.key)
+            putExtra(EXTRA_ALERT_MODE, mode.name)
         }
         return PendingIntent.getBroadcast(
             context,

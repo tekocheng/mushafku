@@ -52,26 +52,32 @@ enum class AppTab(val label: String, val iconRes: Int) {
     QURAN("Qur'an", R.drawable.ic_nav_quran),
     PRAYER("Sholat", R.drawable.ic_nav_prayer),
     QIBLA("Kiblat", R.drawable.ic_nav_qibla),
-    SAVED("Tersimpan", R.drawable.ic_bookmark),
+    SAVED("Simpan", R.drawable.ic_bookmark),
+    SETTINGS("Setelan", R.drawable.ic_settings),
 }
+
+val FloatingBarBottomSpace = 96.dp
 
 @Composable
 fun FloatingPillNavBar(
     activeTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(30.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            // Single focal elevation element allowed by antislop-ui so the pill truly floats over content.
+            shadowElevation = 6.dp,
             tonalElevation = 0.dp,
         ) {
             Row(
@@ -88,7 +94,7 @@ fun FloatingPillNavBar(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
-                    val pillShape = RoundedCornerShape(22.dp)
+                    val pillShape = RoundedCornerShape(24.dp)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -100,7 +106,7 @@ fun FloatingPillNavBar(
                             )
                             .semantics { selected = isSelected }
                             .clickable(role = Role.Tab) { onSelectTab(tab) }
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                            .padding(horizontal = 2.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {

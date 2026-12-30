@@ -10,11 +10,20 @@ class AdzanReceiver : BroadcastReceiver() {
         when (intent.action) {
             PrayerScheduler.ACTION_TRIGGER_ADZAN -> {
                 val slotKey = intent.getStringExtra(PrayerScheduler.EXTRA_SLOT_KEY) ?: return
-                val svcIntent = Intent(context, AdzanService::class.java).apply {
-                    action = PrayerScheduler.ACTION_TRIGGER_ADZAN
-                    putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slotKey)
+                val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: return
+                val modeName = intent.getStringExtra(PrayerScheduler.EXTRA_ALERT_MODE)
+                val mode = runCatching {
+                    PrayerAlertMode.valueOf(modeName ?: PrayerAlertMode.ADZAN.name)
+                }.getOrDefault(PrayerAlertMode.ADZAN)
+                if (mode == PrayerAlertMode.SILENT) {
+                    AdzanService.showNormalReminder(context, slot)
+                } else if (mode == PrayerAlertMode.ADZAN) {
+                    val svcIntent = Intent(context, AdzanService::class.java).apply {
+                        action = PrayerScheduler.ACTION_TRIGGER_ADZAN
+                        putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slotKey)
+                    }
+                    ContextCompat.startForegroundService(context, svcIntent)
                 }
-                ContextCompat.startForegroundService(context, svcIntent)
                 // Schedule the next occurrence immediately so daily alarms never drop.
                 PrayerScheduler.rescheduleAll(context)
                 PrayerWidgetProvider.updateAll(context)

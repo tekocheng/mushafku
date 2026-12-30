@@ -84,7 +84,7 @@ class AudioDownloader(context: Context) {
         onProgress: (Float) -> Unit,
     ): Result<File> = downloadToTarget(localAyahFile(qariId, surahNumber, ayatNumber), httpsUrl, onProgress)
 
-    private suspend fun downloadToTarget(
+    suspend fun downloadToTarget(
         target: File,
         httpsUrl: String,
         onProgress: (Float) -> Unit,

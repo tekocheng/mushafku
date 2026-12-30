@@ -30,8 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.mushafku.R
 import id.mushafku.data.CityPreset
 import id.mushafku.data.SavedLocation
+import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
@@ -71,10 +72,10 @@ import java.util.Locale
 fun PrayerScreen(
     location: SavedLocation,
     cities: List<CityPreset>,
-    enabledAlarms: Set<String>,
+    alarmModes: Map<PrayerSlot, PrayerAlertMode>,
     onSelectCity: (CityPreset) -> Unit,
     onRequestGps: ((Boolean) -> Unit) -> Unit,
-    onToggleAlarm: (String, Boolean) -> Unit,
+    onSetAlarmMode: (PrayerSlot, PrayerAlertMode) -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -82,7 +83,8 @@ fun PrayerScreen(
     val extra = LocalExtraColors.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showCityDialog by remember { mutableStateOf(false) }
-    var pendingAlarmKey by remember { mutableStateOf<String?>(null) }
+    var modePickerSlot by remember { mutableStateOf<PrayerSlot?>(null) }
+    var pendingNotifRequest by remember { mutableStateOf<Pair<PrayerSlot, PrayerAlertMode>?>(null) }
     var gpsLoading by remember { mutableStateOf(false) }
     var canExact by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
 
@@ -118,12 +120,12 @@ fun PrayerScreen(
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val key = pendingAlarmKey
-        pendingAlarmKey = null
-        if (granted && key != null) {
-            onToggleAlarm(key, true)
+        val pending = pendingNotifRequest
+        pendingNotifRequest = null
+        if (granted && pending != null) {
+            onSetAlarmMode(pending.first, pending.second)
         } else if (!granted) {
-            onMessage("Izin notifikasi diperlukan untuk alarm adzan.")
+            onMessage("Izin notifikasi diperlukan untuk pengingat sholat.")
         }
     }
 
@@ -243,7 +245,8 @@ fun PrayerScreen(
             }
         }
 
-        if (enabledAlarms.isNotEmpty() && !canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val hasAnyAdzan = alarmModes.values.any { it == PrayerAlertMode.ADZAN }
+        if (hasAnyAdzan && !canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Spacer(Modifier.height(12.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -290,17 +293,29 @@ fun PrayerScreen(
                 PrayerSlot.entries.forEachIndexed { idx, slot ->
                     val timeText = schedule.formatTime(schedule.prayers.getValue(slot))
                     val isNext = next.slot == slot
-                    val alarmOn = slot.key in enabledAlarms
+                    val mode = alarmModes[slot] ?: PrayerAlertMode.OFF
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .clickable { modePickerSlot = slot }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painterResource(if (alarmOn) R.drawable.ic_bell else R.drawable.ic_bell_off),
+                            painterResource(
+                                when (mode) {
+                                    PrayerAlertMode.OFF -> R.drawable.ic_bell_off
+                                    PrayerAlertMode.SILENT -> R.drawable.ic_nav_prayer
+                                    PrayerAlertMode.ADZAN -> R.drawable.ic_bell
+                                },
+                            ),
                             contentDescription = null,
-                            tint = if (alarmOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (mode == PrayerAlertMode.OFF) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -310,38 +325,31 @@ fun PrayerScreen(
                                 fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal,
                             )
                             Text(
-                                if (slot.isFajr) "Adzan Subuh" else "Adzan lengkap",
+                                mode.description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            timeText,
-                            style = TextStyle(
-                                fontSize = 17.sp,
-                                fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium,
-                                fontFeatureSettings = "tnum",
-                                color = if (isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            ),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = alarmOn,
-                            onCheckedChange = { checked ->
-                                if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    val granted = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.POST_NOTIFICATIONS,
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (!granted) {
-                                        pendingAlarmKey = slot.key
-                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        return@Switch
-                                    }
-                                }
-                                onToggleAlarm(slot.key, checked)
-                            },
-                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                timeText,
+                                style = TextStyle(
+                                    fontSize = 17.sp,
+                                    fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                    color = if (isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                ),
+                            )
+                            Text(
+                                mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (mode == PrayerAlertMode.OFF) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
                     }
                     if (idx < PrayerSlot.entries.lastIndex) {
                         HorizontalDivider(color = extra.divider)
@@ -349,7 +357,75 @@ fun PrayerScreen(
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(FloatingBarBottomSpace))
+    }
+
+    val activeSlot = modePickerSlot
+    if (activeSlot != null) {
+        val currentMode = alarmModes[activeSlot] ?: PrayerAlertMode.OFF
+        AlertDialog(
+            onDismissRequest = { modePickerSlot = null },
+            title = { Text("Pengingat ${activeSlot.label}") },
+            text = {
+                Column {
+                    PrayerAlertMode.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clickable {
+                                    modePickerSlot = null
+                                    if (option != PrayerAlertMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS,
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!granted) {
+                                            pendingNotifRequest = activeSlot to option
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            return@clickable
+                                        }
+                                    }
+                                    onSetAlarmMode(activeSlot, option)
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option == currentMode,
+                                onClick = {
+                                    modePickerSlot = null
+                                    if (option != PrayerAlertMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS,
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!granted) {
+                                            pendingNotifRequest = activeSlot to option
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            return@RadioButton
+                                        }
+                                    }
+                                    onSetAlarmMode(activeSlot, option)
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    option.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { modePickerSlot = null }) { Text("Tutup") }
+            },
+        )
     }
 
     if (showCityDialog) {
