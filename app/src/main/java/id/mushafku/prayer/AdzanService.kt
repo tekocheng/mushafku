@@ -10,7 +10,9 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import id.mushafku.R
@@ -85,7 +87,8 @@ class AdzanService : Service() {
                 setDataSource(path)
                 setOnCompletionListener { stopAndCleanup() }
                 setOnErrorListener { _, _, _ ->
-                    playRawAdzan(R.raw.adzan_regular)
+                    // Defer fallback so we do not release the MediaPlayer dispatching this callback.
+                    Handler(Looper.getMainLooper()).post { playRawAdzan(R.raw.adzan_regular) }
                     true
                 }
                 prepare()

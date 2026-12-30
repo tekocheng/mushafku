@@ -477,7 +477,10 @@ private fun MushafkuApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
+                .padding(
+                    top = padding.calculateTopPadding(),
+                    bottom = if (showFloatingBar) 0.dp else padding.calculateBottomPadding(),
+                ),
         ) {
             if (!setupCompleted) {
                 SetupWizardScreen(

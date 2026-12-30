@@ -1,6 +1,9 @@
 package id.mushafku
 
 import id.mushafku.data.SavedLocation
+import id.mushafku.data.UserStore
+import id.mushafku.prayer.MuazinCatalog
+import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerSlot
 import id.mushafku.qibla.HeadingMath
@@ -91,5 +94,27 @@ class PrayerAndQiblaTest {
         val tomorrow = PrayerCalculator.calculate(jakarta, date.plusDays(1))
         assertEquals(PrayerSlot.SUBUH, next.slot)
         assertEquals(tomorrow.prayers.getValue(PrayerSlot.SUBUH), next.epochMillis)
+    }
+
+    @Test
+    fun alarmModeMigrationAndCatalogValidation() {
+        val migrated = UserStore.resolveAlarmModes(null, setOf("subuh", "maghrib"))
+        assertEquals(PrayerAlertMode.ADZAN, migrated[PrayerSlot.SUBUH])
+        assertEquals(PrayerAlertMode.OFF, migrated[PrayerSlot.DZUHUR])
+        assertEquals(PrayerAlertMode.ADZAN, migrated[PrayerSlot.MAGHRIB])
+
+        val parsed = UserStore.resolveAlarmModes(
+            """{"subuh":"ADZAN","dzuhur":"SILENT","ashar":"BOGUS"}""",
+            setOf("isya"),
+        )
+        assertEquals(PrayerAlertMode.ADZAN, parsed[PrayerSlot.SUBUH])
+        assertEquals(PrayerAlertMode.SILENT, parsed[PrayerSlot.DZUHUR])
+        assertEquals(PrayerAlertMode.OFF, parsed[PrayerSlot.ASHAR])
+        assertEquals(PrayerAlertMode.OFF, parsed[PrayerSlot.ISYA])
+
+        assertEquals(MuazinCatalog.regular.size, MuazinCatalog.regular.map { it.id }.toSet().size)
+        assertTrue(MuazinCatalog.regularById(MuazinCatalog.DEFAULT_REGULAR_ID).isBundled)
+        assertTrue(MuazinCatalog.fajrById(MuazinCatalog.DEFAULT_FAJR_ID).isBundled)
+        assertTrue(MuazinCatalog.regular.all { it.downloadUrl == null || it.downloadUrl.startsWith("https://") })
     }
 }

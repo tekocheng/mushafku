@@ -2,7 +2,6 @@ package id.mushafku.ui
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -58,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -593,14 +591,14 @@ private fun VoicesSettingsContent(
 private fun PermissionsSettingsContent() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var notifGranted by remember { mutableStateOf(hasNotifPerm(context)) }
+    var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
     var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                notifGranted = hasNotifPerm(context)
+                notifGranted = hasNotificationPermission(context)
                 exactAllowed = PrayerScheduler.canScheduleExact(context)
                 batteryAllowed = isIgnoringBatteryOptimizations(context)
             }
@@ -752,12 +750,4 @@ private fun AboutAndUpdateContent(
             )
         }
     }
-}
-
-private fun hasNotifPerm(context: android.content.Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.POST_NOTIFICATIONS,
-    ) == PackageManager.PERMISSION_GRANTED
 }

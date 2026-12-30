@@ -69,20 +69,8 @@ class UserStore(context: Context) {
 
     fun getAlarmModes(): Map<PrayerSlot, PrayerAlertMode> {
         val raw = prefs.getString(KEY_ALARM_MODES, null)
-        if (!raw.isNullOrBlank()) {
-            runCatching {
-                val map = json.decodeFromString<Map<String, String>>(raw)
-                return PrayerSlot.entries.associateWith { slot ->
-                    runCatching { PrayerAlertMode.valueOf(map[slot.key] ?: PrayerAlertMode.OFF.name) }
-                        .getOrDefault(PrayerAlertMode.OFF)
-                }
-            }
-        }
-        // Migrate legacy boolean alarm set so upgraded users keep their adzan preferences.
         val legacy = prefs.getStringSet(KEY_ALARMS, emptySet())?.toSet() ?: emptySet()
-        return PrayerSlot.entries.associateWith { slot ->
-            if (slot.key in legacy) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF
-        }
+        return resolveAlarmModes(raw, legacy, json)
     }
 
     fun setAlarmMode(slot: PrayerSlot, mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> {
@@ -158,6 +146,26 @@ class UserStore(context: Context) {
     }
 
     companion object {
+        fun resolveAlarmModes(
+            modesJson: String?,
+            legacyEnabledKeys: Set<String>,
+            json: Json = Json { ignoreUnknownKeys = true },
+        ): Map<PrayerSlot, PrayerAlertMode> {
+            if (!modesJson.isNullOrBlank()) {
+                runCatching {
+                    val map = json.decodeFromString<Map<String, String>>(modesJson)
+                    return PrayerSlot.entries.associateWith { slot ->
+                        runCatching { PrayerAlertMode.valueOf(map[slot.key] ?: PrayerAlertMode.OFF.name) }
+                            .getOrDefault(PrayerAlertMode.OFF)
+                    }
+                }
+            }
+            // Migrate legacy boolean alarm set so upgraded users keep their adzan preferences.
+            return PrayerSlot.entries.associateWith { slot ->
+                if (slot.key in legacyEnabledKeys) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF
+            }
+        }
+
         val DEFAULT_LOCATION = SavedLocation(
             label = "Jakarta (default)",
             lat = -6.2088,

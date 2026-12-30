@@ -66,7 +66,9 @@ import id.mushafku.data.SavedLocation
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
+import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
+import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
@@ -677,6 +679,9 @@ fun AudioTestSection(
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
+    val store = remember(context) { UserStore(context) }
+    val regularMuazin = MuazinCatalog.regularById(store.selectedRegularMuazinId)
+    val fajrMuazin = MuazinCatalog.fajrById(store.selectedFajrMuazinId)
     val adzanRunning by AdzanService.isRunning.collectAsState()
     val adzanLabel by AdzanService.activeLabel.collectAsState()
     var showQariDialog by remember { mutableStateOf(false) }
@@ -694,12 +699,17 @@ fun AudioTestSection(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Suara Adzan (offline, volume alarm)", style = MaterialTheme.typography.titleMedium)
                 Text(
                     if (adzanRunning) "Sedang memutar: ${adzanLabel ?: "Adzan"}" else "Putar adzan biasa atau Subuh untuk memastikan volume alarm dan tombol Hentikan bekerja.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Biasa: ${regularMuazin.name} · Subuh: ${if (fajrMuazin.id == MuazinCatalog.FAJR_FOLLOW_REGULAR_ID) regularMuazin.name else fajrMuazin.name}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             if (adzanRunning) {
@@ -818,14 +828,6 @@ fun AudioTestSection(
             onDismiss = { showQariDialog = false },
         )
     }
-}
-
-private fun hasNotificationPermission(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.POST_NOTIFICATIONS,
-    ) == PackageManager.PERMISSION_GRANTED
 }
 
 fun isIgnoringBatteryOptimizations(context: Context): Boolean {

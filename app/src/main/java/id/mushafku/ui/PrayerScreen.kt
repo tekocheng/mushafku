@@ -363,6 +363,15 @@ fun PrayerScreen(
     val activeSlot = modePickerSlot
     if (activeSlot != null) {
         val currentMode = alarmModes[activeSlot] ?: PrayerAlertMode.OFF
+        val selectMode: (PrayerAlertMode) -> Unit = { option ->
+            modePickerSlot = null
+            if (option != PrayerAlertMode.OFF && !hasNotificationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pendingNotifRequest = activeSlot to option
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                onSetAlarmMode(activeSlot, option)
+            }
+        }
         AlertDialog(
             onDismissRequest = { modePickerSlot = null },
             title = { Text("Pengingat ${activeSlot.label}") },
@@ -373,41 +382,13 @@ fun PrayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
-                                .clickable {
-                                    modePickerSlot = null
-                                    if (option != PrayerAlertMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        val granted = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.POST_NOTIFICATIONS,
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (!granted) {
-                                            pendingNotifRequest = activeSlot to option
-                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            return@clickable
-                                        }
-                                    }
-                                    onSetAlarmMode(activeSlot, option)
-                                }
+                                .clickable { selectMode(option) }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
                                 selected = option == currentMode,
-                                onClick = {
-                                    modePickerSlot = null
-                                    if (option != PrayerAlertMode.OFF && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        val granted = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.POST_NOTIFICATIONS,
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (!granted) {
-                                            pendingNotifRequest = activeSlot to option
-                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            return@RadioButton
-                                        }
-                                    }
-                                    onSetAlarmMode(activeSlot, option)
-                                },
+                                onClick = { selectMode(option) },
                             )
                             Spacer(Modifier.width(8.dp))
                             Column {
