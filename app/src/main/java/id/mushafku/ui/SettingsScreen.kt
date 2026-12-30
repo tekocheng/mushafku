@@ -7,6 +7,13 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -117,163 +125,180 @@ fun SettingsScreen(
 ) {
     val extra = LocalExtraColors.current
 
-    if (section == null) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            Text("Setelan", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Tampilan, suara, izin, dan pembaruan aplikasi.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
-
-            val rows = listOf(
-                Triple(
-                    SettingsSection.DISPLAY,
-                    R.drawable.ic_nav_quran,
-                    "${themeMode.displayLabel()} · Huruf ${fontSizePreset.label}",
-                ),
-                Triple(
-                    SettingsSection.VOICES,
-                    R.drawable.ic_play,
-                    "${QariCatalog.byId(selectedQariId).name} · ${MuazinCatalog.regularById(selectedRegularMuazinId).name}",
-                ),
-                Triple(
-                    SettingsSection.PERMISSIONS,
-                    R.drawable.ic_bell,
-                    "Notifikasi, alarm presisi, dan baterai",
-                ),
-                Triple(
-                    SettingsSection.AUDIO_TEST,
-                    R.drawable.ic_nav_prayer,
-                    "Uji adzan biasa, Subuh, dan murottal",
-                ),
-                Triple(
-                    SettingsSection.ABOUT,
-                    R.drawable.ic_download,
-                    "v${BuildConfig.VERSION_NAME} · Jalur ${updateChannel.label}",
-                ),
-            )
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.large,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    AnimatedContent(
+        targetState = section,
+        transitionSpec = {
+            val forward = targetState != null
+            val sign = if (forward) 1 else -1
+            (slideInHorizontally(tween(260)) { it * sign / 3 } + fadeIn(tween(220))) togetherWith
+                (slideOutHorizontally(tween(240)) { -it * sign / 4 } + fadeOut(tween(180)))
+        },
+        label = "settingsSectionTransition",
+    ) { activeSection ->
+        if (activeSection == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Column {
+                Text("Setelan", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Tampilan, suara, izin, dan pembaruan aplikasi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(16.dp))
+
+                val rows = listOf(
+                    Triple(
+                        SettingsSection.DISPLAY,
+                        R.drawable.ic_nav_quran,
+                        "${themeMode.displayLabel()} · Huruf ${fontSizePreset.label}",
+                    ),
+                    Triple(
+                        SettingsSection.VOICES,
+                        R.drawable.ic_play,
+                        "${QariCatalog.byId(selectedQariId).name} · ${MuazinCatalog.regularById(selectedRegularMuazinId).name}",
+                    ),
+                    Triple(
+                        SettingsSection.PERMISSIONS,
+                        R.drawable.ic_bell,
+                        "Notifikasi, alarm presisi, dan baterai",
+                    ),
+                    Triple(
+                        SettingsSection.AUDIO_TEST,
+                        R.drawable.ic_nav_prayer,
+                        "Uji adzan biasa, Subuh, dan murottal",
+                    ),
+                    Triple(
+                        SettingsSection.ABOUT,
+                        R.drawable.ic_download,
+                        "v${BuildConfig.VERSION_NAME} · Jalur ${updateChannel.label}",
+                    ),
+                )
+
+                // Grouped stack shape modeled after KernelSU-Next (28dp outer / 8dp inner corners).
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     rows.forEachIndexed { idx, (target, iconRes, subtitle) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 64.dp)
-                                .clickable { onOpenSection(target) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        val top = if (idx == 0) 24.dp else 8.dp
+                        val bottom = if (idx == rows.lastIndex) 24.dp else 8.dp
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(
+                                topStart = top,
+                                topEnd = top,
+                                bottomStart = bottom,
+                                bottomEnd = bottom,
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
-                            Icon(
-                                painter = painterResource(iconRes),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(target.title, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 66.dp)
+                                    .clickable { onOpenSection(target) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painter = painterResource(iconRes),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(target.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_chevron_right),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Icon(
-                                painter = painterResource(R.drawable.ic_chevron_right),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
                         }
-                        if (idx < rows.lastIndex) HorizontalDivider(color = extra.divider)
                     }
                 }
+                Spacer(Modifier.height(FloatingBarBottomSpace))
             }
-            Spacer(Modifier.height(FloatingBarBottomSpace))
-        }
-        return
-    }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    navigationIcon = {
+                        IconButton(onClick = { onOpenSection(null) }) {
+                            Icon(painterResource(R.drawable.ic_back), contentDescription = "Kembali ke Setelan")
+                        }
+                    },
+                    title = { Text(activeSection.title, style = MaterialTheme.typography.titleMedium) },
+                )
+                HorizontalDivider(color = extra.divider)
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            navigationIcon = {
-                IconButton(onClick = { onOpenSection(null) }) {
-                    Icon(painterResource(R.drawable.ic_back), contentDescription = "Kembali ke Setelan")
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    when (activeSection) {
+                        SettingsSection.DISPLAY -> DisplaySettingsContent(
+                            themeMode = themeMode,
+                            dynamicColorEnabled = dynamicColorEnabled,
+                            fontSizePreset = fontSizePreset,
+                            onThemeChange = onThemeChange,
+                            onDynamicColorChange = onDynamicColorChange,
+                            onFontSizeChange = onFontSizeChange,
+                        )
+
+                        SettingsSection.VOICES -> VoicesSettingsContent(
+                            selectedQariId = selectedQariId,
+                            selectedRegularMuazinId = selectedRegularMuazinId,
+                            selectedFajrMuazinId = selectedFajrMuazinId,
+                            downloader = downloader,
+                            onSelectQari = onSelectQari,
+                            onSelectRegularMuazin = onSelectRegularMuazin,
+                            onSelectFajrMuazin = onSelectFajrMuazin,
+                            onMessage = onMessage,
+                        )
+
+                        SettingsSection.PERMISSIONS -> PermissionsSettingsContent()
+
+                        SettingsSection.AUDIO_TEST -> AudioTestSection(
+                            alFatihah = alFatihah,
+                            selectedQariId = selectedQariId,
+                            downloader = downloader,
+                            audioRevision = audioRevision,
+                            playback = playback,
+                            downloadProgress = testQuranDownloadProgress,
+                            onSelectQari = onSelectQari,
+                            onPlayTestQuran = onPlayTestQuran,
+                            onDownloadTestQuran = onDownloadTestQuran,
+                        )
+
+                        SettingsSection.ABOUT -> AboutAndUpdateContent(
+                            updateChannel = updateChannel,
+                            autoCheckUpdate = autoCheckUpdate,
+                            checkingUpdate = checkingUpdate,
+                            updateStatus = updateStatus,
+                            onUpdateChannelChange = onUpdateChannelChange,
+                            onAutoCheckUpdateChange = onAutoCheckUpdateChange,
+                            onCheckUpdateNow = onCheckUpdateNow,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-            },
-            title = { Text(section.title, style = MaterialTheme.typography.titleMedium) },
-        )
-        HorizontalDivider(color = extra.divider)
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            when (section) {
-                SettingsSection.DISPLAY -> DisplaySettingsContent(
-                    themeMode = themeMode,
-                    dynamicColorEnabled = dynamicColorEnabled,
-                    fontSizePreset = fontSizePreset,
-                    onThemeChange = onThemeChange,
-                    onDynamicColorChange = onDynamicColorChange,
-                    onFontSizeChange = onFontSizeChange,
-                )
-
-                SettingsSection.VOICES -> VoicesSettingsContent(
-                    selectedQariId = selectedQariId,
-                    selectedRegularMuazinId = selectedRegularMuazinId,
-                    selectedFajrMuazinId = selectedFajrMuazinId,
-                    downloader = downloader,
-                    onSelectQari = onSelectQari,
-                    onSelectRegularMuazin = onSelectRegularMuazin,
-                    onSelectFajrMuazin = onSelectFajrMuazin,
-                    onMessage = onMessage,
-                )
-
-                SettingsSection.PERMISSIONS -> PermissionsSettingsContent()
-
-                SettingsSection.AUDIO_TEST -> AudioTestSection(
-                    alFatihah = alFatihah,
-                    selectedQariId = selectedQariId,
-                    downloader = downloader,
-                    audioRevision = audioRevision,
-                    playback = playback,
-                    downloadProgress = testQuranDownloadProgress,
-                    onSelectQari = onSelectQari,
-                    onPlayTestQuran = onPlayTestQuran,
-                    onDownloadTestQuran = onDownloadTestQuran,
-                )
-
-                SettingsSection.ABOUT -> AboutAndUpdateContent(
-                    updateChannel = updateChannel,
-                    autoCheckUpdate = autoCheckUpdate,
-                    checkingUpdate = checkingUpdate,
-                    updateStatus = updateStatus,
-                    onUpdateChannelChange = onUpdateChannelChange,
-                    onAutoCheckUpdateChange = onAutoCheckUpdateChange,
-                    onCheckUpdateNow = onCheckUpdateNow,
-                )
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }

@@ -8,6 +8,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +47,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -466,6 +480,24 @@ private fun MushafkuApp(
 
     val currentSurahTarget = openSurah
     val showFloatingBar = setupCompleted && currentSurahTarget == null && openSettingsSection == null
+    val pagerState = rememberPagerState(initialPage = activeTab.ordinal) { AppTab.entries.size }
+    val haptics = LocalHapticFeedback.current
+
+    LaunchedEffect(pagerState.settledPage) {
+        val settled = AppTab.entries.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+        if (settled != activeTab) {
+            openSettingsSection = null
+            activeTab = settled
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    LaunchedEffect(activeTab) {
+        if (pagerState.currentPage != activeTab.ordinal) {
+            pagerState.animateScrollToPage(activeTab.ordinal)
+        }
+    }
+
     BackHandler(enabled = setupCompleted && (currentSurahTarget != null || openSettingsSection != null || activeTab != AppTab.QURAN)) {
         when {
             openSurah != null -> openSurah = null
@@ -478,7 +510,7 @@ private fun MushafkuApp(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbar,
-                modifier = Modifier.padding(bottom = if (showFloatingBar) 88.dp else 0.dp),
+                modifier = Modifier.padding(bottom = if (showFloatingBar) 92.dp else 0.dp),
             )
         },
     ) { padding ->
@@ -490,133 +522,48 @@ private fun MushafkuApp(
                     bottom = if (showFloatingBar) 0.dp else padding.calculateBottomPadding(),
                 ),
         ) {
-            if (!setupCompleted) {
-                SetupWizardScreen(
-                    themeMode = themeMode,
-                    dynamicColorEnabled = dynamicColorEnabled,
-                    updateChannel = updateChannel,
-                    location = savedLocation,
-                    cities = cities,
-                    alarmModes = alarmModes,
-                    alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
-                    selectedQariId = selectedQariId,
-                    downloader = downloader,
-                    audioRevision = audioRevision,
-                    playback = playback,
-                    downloadProgress = downloadProgress["$selectedQariId:1"],
-                    onThemeChange = onThemeChange,
-                    onDynamicColorChange = onDynamicColorChange,
-                    onUpdateChannelChange = { ch ->
-                        updateChannel = ch
-                        store.updateChannel = ch
-                        store.dismissedUpdateTag = null
-                        updateStatus = null
-                    },
-                    onSelectCity = { city ->
-                        updateLocation(
-                            SavedLocation(
-                                label = "${city.name}, ${city.province}",
-                                lat = city.lat,
-                                lon = city.lon,
-                                tz = city.tz,
-                                isGps = false,
-                            ),
-                        )
-                    },
-                    onRequestGps = { onDone -> fetchGpsLocation(onDone) },
-                    onSetAllAlarms = { enabled ->
-                        val updated = store.setAllAlarmModes(
-                            if (enabled) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF,
-                        )
-                        alarmModes = updated
-                        PrayerScheduler.rescheduleAll(context)
-                    },
-                    onSelectQari = { id ->
-                        selectedQariId = id
-                        store.selectedQariId = id
-                    },
-                    onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
-                    onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
-                    onFinish = {
-                        store.setupCompleted = true
-                        setupCompleted = true
-                        if (alarmModes.values.any { it != PrayerAlertMode.OFF }) {
-                            PrayerScheduler.rescheduleAll(context)
-                        }
-                    },
-                    onMessage = ::showMessage,
-                )
-            } else if (currentSurahTarget != null) {
-                val summary = surahIndex.firstOrNull { it.nomor == currentSurahTarget.first }
-                SurahReaderScreen(
-                    surahNumber = currentSurahTarget.first,
-                    initialAyat = currentSurahTarget.second,
-                    summary = summary,
-                    repo = repo,
-                    downloader = downloader,
-                    audioRevision = audioRevision,
-                    selectedQariId = selectedQariId,
-                    fontSize = fontSizePreset,
-                    bookmarks = bookmarks,
-                    playback = playback,
-                    downloadProgress = downloadProgress["$selectedQariId:${currentSurahTarget.first}"],
-                    ayahDownloadProgress = downloadProgress,
-                    batchAyahStatus = batchAyahStatus["$selectedQariId:${currentSurahTarget.first}"],
-                    onBack = { openSurah = null },
-                    onSelectQari = { id ->
-                        selectedQariId = id
-                        store.selectedQariId = id
-                    },
-                    onPlayToggle = { s -> playOrToggle(s, selectedQariId) },
-                    onDownload = { s -> downloadSurah(s, selectedQariId) },
-                    onDeleteAudio = { s ->
-                        if (playback.mediaId == "$selectedQariId:${s.nomor}") controller?.stop()
-                        downloader.deleteSurah(selectedQariId, s.nomor)
-                        audioRevision++
-                        showMessage("Audio full ${s.namaLatin} dihapus.")
-                    },
-                    onPlayAyahToggle = { s, a -> playOrToggleAyah(s, a, selectedQariId) },
-                    onDownloadAyah = { s, a -> downloadAyah(s, a, selectedQariId) },
-                    onDeleteAyah = { s, a ->
-                        if (playback.mediaId == "$selectedQariId:${s.nomor}:$a") controller?.stop()
-                        downloader.deleteAyah(selectedQariId, s.nomor, a)
-                        audioRevision++
-                        showMessage("Audio ayat $a dihapus.")
-                    },
-                    onToggleBatchAyahs = { s -> toggleBatchAyahs(s, selectedQariId) },
-                    onDeleteAllAyahs = { s ->
-                        if (playback.mediaId?.startsWith("$selectedQariId:${s.nomor}:") == true) controller?.stop()
-                        downloader.deleteSurahAyahs(selectedQariId, s.nomor)
-                        audioRevision++
-                        showMessage("Audio per ayat ${s.namaLatin} dihapus.")
-                    },
-                    onToggleBookmark = { entry ->
-                        val existed = bookmarks.any { it.surah == entry.surah && it.ayat == entry.ayat }
-                        bookmarks = store.toggleBookmark(entry)
-                        showMessage(if (existed) "Bookmark dihapus." else "Ayat disimpan ke bookmark.")
-                    },
-                    onMarkLastRead = { surah, ayat ->
-                        lastRead = surah to ayat
-                        store.lastRead = surah to ayat
-                    },
-                )
-            } else {
-                when (activeTab) {
-                    AppTab.QURAN -> SurahListScreen(
-                        surahs = surahIndex,
-                        dailyQuotes = dailyQuotes,
-                        error = indexError,
-                        lastRead = lastRead,
-                        downloader = downloader,
-                        selectedQariId = selectedQariId,
-                        audioRevision = audioRevision,
-                        onOpenSurah = { num, ayat -> openSurah = num to ayat },
-                    )
-
-                    AppTab.PRAYER -> PrayerScreen(
+            val screenKey = when {
+                !setupCompleted -> "wizard"
+                currentSurahTarget != null -> "reader:${currentSurahTarget.first}:${currentSurahTarget.second ?: 0}"
+                else -> "main"
+            }
+            AnimatedContent(
+                targetState = screenKey,
+                transitionSpec = {
+                    val toReader = targetState.startsWith("reader:")
+                    val fromReader = initialState.startsWith("reader:")
+                    when {
+                        toReader -> (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(240)) { -it / 5 } + fadeOut(tween(180)))
+                        fromReader -> (slideInHorizontally(tween(260)) { -it / 5 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(180)))
+                        else -> fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                    }
+                },
+                label = "rootScreenTransition",
+            ) { key ->
+                when {
+                    key == "wizard" -> SetupWizardScreen(
+                        themeMode = themeMode,
+                        dynamicColorEnabled = dynamicColorEnabled,
+                        updateChannel = updateChannel,
                         location = savedLocation,
                         cities = cities,
                         alarmModes = alarmModes,
+                        alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
+                        selectedQariId = selectedQariId,
+                        downloader = downloader,
+                        audioRevision = audioRevision,
+                        playback = playback,
+                        downloadProgress = downloadProgress["$selectedQariId:1"],
+                        onThemeChange = onThemeChange,
+                        onDynamicColorChange = onDynamicColorChange,
+                        onUpdateChannelChange = { ch ->
+                            updateChannel = ch
+                            store.updateChannel = ch
+                            store.dismissedUpdateTag = null
+                            updateStatus = null
+                        },
                         onSelectCity = { city ->
                             updateLocation(
                                 SavedLocation(
@@ -629,98 +576,224 @@ private fun MushafkuApp(
                             )
                         },
                         onRequestGps = { onDone -> fetchGpsLocation(onDone) },
-                        onSetAlarmMode = { slot, mode ->
-                            alarmModes = store.setAlarmMode(slot, mode)
+                        onSetAllAlarms = { enabled ->
+                            val updated = store.setAllAlarmModes(
+                                if (enabled) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF,
+                            )
+                            alarmModes = updated
                             PrayerScheduler.rescheduleAll(context)
-                        },
-                        onMessage = ::showMessage,
-                    )
-
-                    AppTab.QIBLA -> QiblaScreen(
-                        location = savedLocation,
-                    )
-
-                    AppTab.SAVED -> BookmarksScreen(
-                        bookmarks = bookmarks,
-                        downloader = downloader,
-                        selectedQariId = selectedQariId,
-                        audioRevision = audioRevision,
-                        onOpenBookmark = { bm ->
-                            activeTab = AppTab.QURAN
-                            openSurah = bm.surah to bm.ayat
-                        },
-                        onRemoveBookmark = { bm ->
-                            bookmarks = store.removeBookmark(bm.surah, bm.ayat)
-                        },
-                        onDeleteQariAudio = { qariId ->
-                            if (playback.mediaId?.startsWith("$qariId:") == true) controller?.stop()
-                            downloader.deleteQari(qariId)
-                            audioRevision++
-                            showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
-                        },
-                    )
-
-                    AppTab.SETTINGS -> SettingsScreen(
-                        section = openSettingsSection,
-                        onOpenSection = { openSettingsSection = it },
-                        themeMode = themeMode,
-                        dynamicColorEnabled = dynamicColorEnabled,
-                        fontSizePreset = fontSizePreset,
-                        selectedQariId = selectedQariId,
-                        selectedRegularMuazinId = selectedRegularMuazinId,
-                        selectedFajrMuazinId = selectedFajrMuazinId,
-                        downloader = downloader,
-                        audioRevision = audioRevision,
-                        alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
-                        playback = playback,
-                        testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
-                        updateChannel = updateChannel,
-                        autoCheckUpdate = autoCheckUpdate,
-                        checkingUpdate = checkingUpdate,
-                        updateStatus = updateStatus,
-                        onThemeChange = onThemeChange,
-                        onDynamicColorChange = onDynamicColorChange,
-                        onFontSizeChange = { preset ->
-                            fontSizePreset = preset
-                            store.fontSizePreset = preset
                         },
                         onSelectQari = { id ->
                             selectedQariId = id
                             store.selectedQariId = id
                         },
-                        onSelectRegularMuazin = { id ->
-                            selectedRegularMuazinId = id
-                            store.selectedRegularMuazinId = id
-                        },
-                        onSelectFajrMuazin = { id ->
-                            selectedFajrMuazinId = id
-                            store.selectedFajrMuazinId = id
-                        },
                         onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
                         onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
-                        onUpdateChannelChange = { ch ->
-                            updateChannel = ch
-                            store.updateChannel = ch
-                            store.dismissedUpdateTag = null
-                            updateStatus = null
+                        onFinish = {
+                            store.setupCompleted = true
+                            setupCompleted = true
+                            if (alarmModes.values.any { it != PrayerAlertMode.OFF }) {
+                                PrayerScheduler.rescheduleAll(context)
+                            }
                         },
-                        onAutoCheckUpdateChange = { enabled ->
-                            autoCheckUpdate = enabled
-                            store.autoCheckUpdate = enabled
-                        },
-                        onCheckUpdateNow = { runUpdateCheck(manual = true) },
                         onMessage = ::showMessage,
                     )
+
+                    key.startsWith("reader:") -> {
+                        val parts = key.split(":")
+                        val surahNum = parts.getOrNull(1)?.toIntOrNull() ?: 1
+                        val initAyat = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }
+                        val summary = surahIndex.firstOrNull { it.nomor == surahNum }
+                        SurahReaderScreen(
+                            surahNumber = surahNum,
+                            initialAyat = initAyat,
+                            summary = summary,
+                            repo = repo,
+                            downloader = downloader,
+                            audioRevision = audioRevision,
+                            selectedQariId = selectedQariId,
+                            fontSize = fontSizePreset,
+                            bookmarks = bookmarks,
+                            playback = playback,
+                            downloadProgress = downloadProgress["$selectedQariId:$surahNum"],
+                            ayahDownloadProgress = downloadProgress,
+                            batchAyahStatus = batchAyahStatus["$selectedQariId:$surahNum"],
+                            onBack = { openSurah = null },
+                            onSelectQari = { id ->
+                                selectedQariId = id
+                                store.selectedQariId = id
+                            },
+                            onPlayToggle = { s -> playOrToggle(s, selectedQariId) },
+                            onDownload = { s -> downloadSurah(s, selectedQariId) },
+                            onDeleteAudio = { s ->
+                                if (playback.mediaId == "$selectedQariId:${s.nomor}") controller?.stop()
+                                downloader.deleteSurah(selectedQariId, s.nomor)
+                                audioRevision++
+                                showMessage("Audio full ${s.namaLatin} dihapus.")
+                            },
+                            onPlayAyahToggle = { s, a -> playOrToggleAyah(s, a, selectedQariId) },
+                            onDownloadAyah = { s, a -> downloadAyah(s, a, selectedQariId) },
+                            onDeleteAyah = { s, a ->
+                                if (playback.mediaId == "$selectedQariId:${s.nomor}:$a") controller?.stop()
+                                downloader.deleteAyah(selectedQariId, s.nomor, a)
+                                audioRevision++
+                                showMessage("Audio ayat $a dihapus.")
+                            },
+                            onToggleBatchAyahs = { s -> toggleBatchAyahs(s, selectedQariId) },
+                            onDeleteAllAyahs = { s ->
+                                if (playback.mediaId?.startsWith("$selectedQariId:${s.nomor}:") == true) controller?.stop()
+                                downloader.deleteSurahAyahs(selectedQariId, s.nomor)
+                                audioRevision++
+                                showMessage("Audio per ayat ${s.namaLatin} dihapus.")
+                            },
+                            onToggleBookmark = { entry ->
+                                val existed = bookmarks.any { it.surah == entry.surah && it.ayat == entry.ayat }
+                                bookmarks = store.toggleBookmark(entry)
+                                showMessage(if (existed) "Bookmark dihapus." else "Ayat disimpan ke bookmark.")
+                            },
+                            onMarkLastRead = { surah, ayat ->
+                                lastRead = surah to ayat
+                                store.lastRead = surah to ayat
+                            },
+                        )
+                    }
+
+                    else -> HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = openSettingsSection == null,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        when (AppTab.entries[page]) {
+                            AppTab.QURAN -> SurahListScreen(
+                                surahs = surahIndex,
+                                dailyQuotes = dailyQuotes,
+                                error = indexError,
+                                lastRead = lastRead,
+                                downloader = downloader,
+                                selectedQariId = selectedQariId,
+                                audioRevision = audioRevision,
+                                onOpenSurah = { num, ayat -> openSurah = num to ayat },
+                            )
+
+                            AppTab.PRAYER -> PrayerScreen(
+                                location = savedLocation,
+                                cities = cities,
+                                alarmModes = alarmModes,
+                                onSelectCity = { city ->
+                                    updateLocation(
+                                        SavedLocation(
+                                            label = "${city.name}, ${city.province}",
+                                            lat = city.lat,
+                                            lon = city.lon,
+                                            tz = city.tz,
+                                            isGps = false,
+                                        ),
+                                    )
+                                },
+                                onRequestGps = { onDone -> fetchGpsLocation(onDone) },
+                                onSetAlarmMode = { slot, mode ->
+                                    alarmModes = store.setAlarmMode(slot, mode)
+                                    PrayerScheduler.rescheduleAll(context)
+                                },
+                                onMessage = ::showMessage,
+                            )
+
+                            AppTab.QIBLA -> QiblaScreen(
+                                location = savedLocation,
+                                isActive = pagerState.currentPage == AppTab.QIBLA.ordinal &&
+                                    currentSurahTarget == null &&
+                                    openSettingsSection == null,
+                            )
+
+                            AppTab.SAVED -> BookmarksScreen(
+                                bookmarks = bookmarks,
+                                downloader = downloader,
+                                selectedQariId = selectedQariId,
+                                audioRevision = audioRevision,
+                                onOpenBookmark = { bm ->
+                                    activeTab = AppTab.QURAN
+                                    openSurah = bm.surah to bm.ayat
+                                },
+                                onRemoveBookmark = { bm ->
+                                    bookmarks = store.removeBookmark(bm.surah, bm.ayat)
+                                },
+                                onDeleteQariAudio = { qariId ->
+                                    if (playback.mediaId?.startsWith("$qariId:") == true) controller?.stop()
+                                    downloader.deleteQari(qariId)
+                                    audioRevision++
+                                    showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
+                                },
+                            )
+
+                            AppTab.SETTINGS -> SettingsScreen(
+                                section = openSettingsSection,
+                                onOpenSection = { openSettingsSection = it },
+                                themeMode = themeMode,
+                                dynamicColorEnabled = dynamicColorEnabled,
+                                fontSizePreset = fontSizePreset,
+                                selectedQariId = selectedQariId,
+                                selectedRegularMuazinId = selectedRegularMuazinId,
+                                selectedFajrMuazinId = selectedFajrMuazinId,
+                                downloader = downloader,
+                                audioRevision = audioRevision,
+                                alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
+                                playback = playback,
+                                testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
+                                updateChannel = updateChannel,
+                                autoCheckUpdate = autoCheckUpdate,
+                                checkingUpdate = checkingUpdate,
+                                updateStatus = updateStatus,
+                                onThemeChange = onThemeChange,
+                                onDynamicColorChange = onDynamicColorChange,
+                                onFontSizeChange = { preset ->
+                                    fontSizePreset = preset
+                                    store.fontSizePreset = preset
+                                },
+                                onSelectQari = { id ->
+                                    selectedQariId = id
+                                    store.selectedQariId = id
+                                },
+                                onSelectRegularMuazin = { id ->
+                                    selectedRegularMuazinId = id
+                                    store.selectedRegularMuazinId = id
+                                },
+                                onSelectFajrMuazin = { id ->
+                                    selectedFajrMuazinId = id
+                                    store.selectedFajrMuazinId = id
+                                },
+                                onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
+                                onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
+                                onUpdateChannelChange = { ch ->
+                                    updateChannel = ch
+                                    store.updateChannel = ch
+                                    store.dismissedUpdateTag = null
+                                    updateStatus = null
+                                },
+                                onAutoCheckUpdateChange = { enabled ->
+                                    autoCheckUpdate = enabled
+                                    store.autoCheckUpdate = enabled
+                                },
+                                onCheckUpdateNow = { runUpdateCheck(manual = true) },
+                                onMessage = ::showMessage,
+                            )
+                        }
+                    }
                 }
             }
-            if (showFloatingBar) {
+
+            AnimatedVisibility(
+                visible = showFloatingBar,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
+            ) {
                 FloatingPillNavBar(
                     activeTab = activeTab,
                     onSelectTab = {
                         openSettingsSection = null
                         activeTab = it
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }

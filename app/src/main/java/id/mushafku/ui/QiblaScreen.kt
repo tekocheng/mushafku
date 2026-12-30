@@ -61,6 +61,7 @@ import kotlin.math.roundToInt
 @Composable
 fun QiblaScreen(
     location: SavedLocation,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -72,7 +73,8 @@ fun QiblaScreen(
     val qiblaCardinal = remember(qiblaDeg) { HeadingMath.cardinalLabel(qiblaDeg) }
     var compass by remember { mutableStateOf(CompassState()) }
 
-    DisposableEffect(context, location.lat, location.lon) {
+    DisposableEffect(context, location.lat, location.lon, isActive) {
+        if (!isActive) return@DisposableEffect onDispose { }
         val sensor = QiblaSensor(context, location.lat, location.lon) { state ->
             compass = state
         }
