@@ -30,8 +30,9 @@ Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar 
 - Font Arab memakai `Amiri` (SIL OFL 1.1) karena halaman unduhan `lajnah.kemenag.go.id` tidak menyediakan tautan langsung `.ttf` untuk skrip otomatis; dapat diganti ke `LPMQ Isep Misbah` secara manual kapan saja.
 - Daftar pilihan kota manual saat ini berisi 42 kota utama/ibu kota provinsi Indonesia (`assets/cities.json`); GPS tetap menghitung koordinat di mana pun di dunia.
 
-## Atribusi Sumber & Lisensi
+## Lisensi & Atribusi Sumber
 
+- **Kode sumber aplikasi:** [GNU General Public License v3.0 (GPL-3.0)](LICENSE). Teks Al-Qur'an, terjemahan, tafsir, font, dan audio mengikuti ketentuan masing-masing sumber di bawah ini.
 - **Teks Al-Qur'an, transliterasi, terjemahan, tafsir, & CDN audio murottal:** Kementerian Agama Republik Indonesia melalui [EQuran.id API v2](https://equran.id) (data dipertahankan apa adanya tanpa modifikasi teks).
   - `01` Abdullah Al-Juhany
   - `02` Abdul Muhsin Al-Qasim
