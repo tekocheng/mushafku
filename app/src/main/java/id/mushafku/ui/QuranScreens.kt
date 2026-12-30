@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -101,6 +102,7 @@ import id.mushafku.data.SurahSummary
 import id.mushafku.data.SurahTafsir
 import id.mushafku.ui.theme.AmiriFontFamily
 import id.mushafku.ui.theme.LocalExtraColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -124,6 +126,7 @@ fun SurahListScreen(
     var query by remember { mutableStateOf("") }
     var translationHits by remember { mutableStateOf<List<AyatSearchHit>>(emptyList()) }
     var searchingTranslations by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
     val trimmedQuery = query.trim()
     val filtered = remember(surahs, trimmedQuery) {
         val q = trimmedQuery.lowercase()
@@ -135,6 +138,7 @@ fun SurahListScreen(
         }
     }
     LaunchedEffect(trimmedQuery) {
+        searchError = null
         if (trimmedQuery.length < 3) {
             translationHits = emptyList()
             searchingTranslations = false
@@ -142,8 +146,16 @@ fun SurahListScreen(
         }
         searchingTranslations = true
         delay(300L)
-        translationHits = repo.searchTranslations(trimmedQuery, limit = TRANSLATION_SEARCH_LIMIT)
-        searchingTranslations = false
+        try {
+            translationHits = repo.searchTranslations(trimmedQuery, limit = TRANSLATION_SEARCH_LIMIT)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            translationHits = emptyList()
+            searchError = "Gagal mencari terjemahan: ${err.message ?: "kesalahan baca data"}"
+        } finally {
+            searchingTranslations = false
+        }
     }
     val extra = LocalExtraColors.current
 
@@ -255,8 +267,12 @@ fun SurahListScreen(
         } else if (filtered.isEmpty() && translationHits.isEmpty() && !searchingTranslations) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "Tidak ada surat atau terjemahan yang cocok dengan \"$trimmedQuery\".",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    when {
+                        searchError != null -> searchError!!
+                        trimmedQuery.length < 3 -> "Tidak ada surat yang cocok dengan \"$trimmedQuery\". Ketik minimal 3 huruf untuk mencari terjemahan."
+                        else -> "Tidak ada surat atau terjemahan yang cocok dengan \"$trimmedQuery\"."
+                    },
+                    color = if (searchError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -539,6 +555,8 @@ fun SurahReaderScreen(
     var showJumpDialog by remember { mutableStateOf(false) }
     var showFullControls by remember(fullReadMode) { mutableStateOf(true) }
     var confirmDeleteAllAyahs by remember { mutableStateOf(false) }
+    var pendingAnchorAyat by remember(surahNumber) { mutableStateOf<Int?>(null) }
+    var consumedInitialAyat by remember(surahNumber, initialAyat) { mutableStateOf(false) }
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -546,6 +564,43 @@ fun SurahReaderScreen(
     val listState = rememberLazyListState()
     val mushafListState = rememberLazyListState()
     val extra = LocalExtraColors.current
+
+    val currentMediaId = "$selectedQariId:$surahNumber"
+    val playingAyat = playingAyatForSurah(playback.mediaId, selectedQariId, surahNumber)
+    val isThisPlaying = (playback.mediaId == currentMediaId || playingAyat != null) && playback.isPlaying
+    val lastReadAyat = lastRead?.takeIf { it.first == surahNumber }?.second
+    val activeAyat = playingAyat ?: lastReadAyat ?: 1
+
+    val visibleAyatNow: () -> Int? = {
+        val loaded = detail
+        if (loaded == null) {
+            null
+        } else if (fullReadMode) {
+            val chunkIdx = (mushafListState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+            loaded.ayat.getOrNull(chunkIdx * MUSHAF_CHUNK_SIZE)?.nomorAyat
+        } else {
+            loaded.ayat.getOrNull(listState.firstVisibleItemIndex)?.nomorAyat
+        }
+    }
+
+    val toggleFullWithAnchor: () -> Unit = {
+        val anchor = playingAyat ?: visibleAyatNow() ?: lastReadAyat ?: 1
+        pendingAnchorAyat = anchor
+        if (playingAyat == null) onMarkLastRead(surahNumber, anchor)
+        onToggleFullReadMode()
+    }
+
+    val latestVisibleAyat by rememberUpdatedState(visibleAyatNow)
+    val latestPlayingAyat by rememberUpdatedState(playingAyat)
+    val latestOnMarkLastRead by rememberUpdatedState(onMarkLastRead)
+
+    DisposableEffect(surahNumber) {
+        onDispose {
+            if (latestPlayingAyat == null) {
+                latestVisibleAyat()?.let { latestOnMarkLastRead(surahNumber, it) }
+            }
+        }
+    }
 
     DisposableEffect(view, keepScreenOn) {
         val prev = view.keepScreenOn
@@ -569,7 +624,7 @@ fun SurahReaderScreen(
     }
 
     BackHandler(enabled = fullReadMode) {
-        onToggleFullReadMode()
+        toggleFullWithAnchor()
     }
 
     LaunchedEffect(surahNumber) {
@@ -583,15 +638,15 @@ fun SurahReaderScreen(
         }
     }
 
-    val currentMediaId = "$selectedQariId:$surahNumber"
-    val playingAyat = playingAyatForSurah(playback.mediaId, selectedQariId, surahNumber)
-    val isThisPlaying = (playback.mediaId == currentMediaId || playingAyat != null) && playback.isPlaying
-    val lastReadAyat = lastRead?.takeIf { it.first == surahNumber }?.second
-    val activeAyat = playingAyat ?: lastReadAyat ?: 1
-
-    LaunchedEffect(detail, initialAyat, fullReadMode) {
+    LaunchedEffect(detail, initialAyat, fullReadMode, pendingAnchorAyat) {
         val loaded = detail ?: return@LaunchedEffect
-        val target = initialAyat ?: return@LaunchedEffect
+        val target = pendingAnchorAyat ?: if (!consumedInitialAyat && initialAyat != null) {
+            consumedInitialAyat = true
+            initialAyat
+        } else {
+            return@LaunchedEffect
+        }
+        pendingAnchorAyat = null
         val index = loaded.ayat.indexOfFirst { it.nomorAyat == target }
         if (index >= 0) {
             if (fullReadMode) {
@@ -633,7 +688,7 @@ fun SurahReaderScreen(
             .drop(1)
             .collect { visibleAyat ->
                 if (visibleAyat != null) {
-                    delay(450L)
+                    delay(250L)
                     onMarkLastRead(surahNumber, visibleAyat)
                 }
             }
@@ -688,7 +743,7 @@ fun SurahReaderScreen(
                                 Text("Ayat")
                             }
                         }
-                        IconButton(onClick = onToggleFullReadMode) {
+                        IconButton(onClick = toggleFullWithAnchor) {
                             Icon(
                                 painterResource(R.drawable.ic_fullscreen),
                                 contentDescription = "Mode baca penuh",
@@ -891,11 +946,7 @@ fun SurahReaderScreen(
                                             append("\u00A0")
                                             withStyle(
                                                 SpanStyle(
-                                                    color = when {
-                                                        isPlayingAyat -> activeFg
-                                                        isMarked -> markerColor
-                                                        else -> markerColor
-                                                    },
+                                                    color = if (isPlayingAyat) activeFg else markerColor,
                                                     fontWeight = if (isMarked || isPlayingAyat) FontWeight.Bold else FontWeight.Normal,
                                                 ),
                                             ) {
@@ -1012,7 +1063,7 @@ fun SurahReaderScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        TextButton(onClick = onToggleFullReadMode) {
+                        TextButton(onClick = toggleFullWithAnchor) {
                             Text("Keluar Full")
                         }
                         if (localSummary != null) {

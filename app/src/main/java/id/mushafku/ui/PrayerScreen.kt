@@ -89,6 +89,7 @@ fun PrayerScreen(
     alarmModes: Map<PrayerSlot, PrayerAlertMode>,
     offsetMinutes: Int,
     imsakReminderEnabled: Boolean,
+    usingCustomRegularMuazin: Boolean = false,
     isActive: Boolean = true,
     onSelectCity: (CityPreset) -> Unit,
     onRequestGps: ((Boolean) -> Unit) -> Unit,
@@ -553,7 +554,11 @@ fun PrayerScreen(
                             Column {
                                 Text(option.label, style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    option.description,
+                                    if (option == PrayerAlertMode.NOTIF_ADZAN && usingCustomRegularMuazin) {
+                                        "${option.description}. Muazin unduhan hanya dipakai di Alarm adzan."
+                                    } else {
+                                        option.description
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

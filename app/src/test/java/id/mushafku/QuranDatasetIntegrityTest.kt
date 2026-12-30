@@ -71,6 +71,7 @@ class QuranDatasetIntegrityTest {
                     it.teksArab.isNotBlank() && it.teksLatin.isNotBlank() && it.teksIndonesia.isNotBlank()
                 },
             )
+            assertTrue(detail.ayat.all { '\u08D6' !in it.teksArab.replace('\u08D6', 'ع') })
             assertTrue(tafsir.tafsir.all { it.teks.isNotBlank() })
             totalAyat += detail.ayat.size
             totalTafsir += tafsir.tafsir.size

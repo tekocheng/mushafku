@@ -15,6 +15,7 @@ import id.mushafku.qibla.HeadingMath
 import id.mushafku.ui.formatAyatShareText
 import id.mushafku.ui.nextPlaybackTarget
 import id.mushafku.ui.playingAyatForSurah
+import id.mushafku.ui.resolvePlaylistStartIndex
 import id.mushafku.ui.toArabicDigits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -185,10 +186,16 @@ class PrayerAndQiblaTest {
         val jakarta = SavedLocation("Jakarta", -6.2088, 106.8456, "Asia/Jakarta")
         val base = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 0)
         val plus3 = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 3)
-        val clamped = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 99)
+        val clampedHigh = PrayerCalculator.calculate(jakarta, date, offsetMinutes = 99)
+        val clampedLow = PrayerCalculator.calculate(jakarta, date, offsetMinutes = -99)
         assertEquals(3L * 60_000L, plus3.prayers.getValue(PrayerSlot.SUBUH) - base.prayers.getValue(PrayerSlot.SUBUH))
         assertEquals(3L * 60_000L, plus3.imsakMillis - base.imsakMillis)
-        assertEquals(10L * 60_000L, clamped.prayers.getValue(PrayerSlot.MAGHRIB) - base.prayers.getValue(PrayerSlot.MAGHRIB))
+        assertEquals(10L * 60_000L, clampedHigh.prayers.getValue(PrayerSlot.MAGHRIB) - base.prayers.getValue(PrayerSlot.MAGHRIB))
+        assertEquals(-10L * 60_000L, clampedLow.prayers.getValue(PrayerSlot.MAGHRIB) - base.prayers.getValue(PrayerSlot.MAGHRIB))
+
+        assertEquals(0, resolvePlaylistStartIndex(listOf("05:1:2", "05:1:3"), "05:1:2"))
+        assertEquals(1, resolvePlaylistStartIndex(listOf("05:1:2", "05:1:3"), "05:1:3"))
+        assertEquals(0, resolvePlaylistStartIndex(listOf("05:1:2", "05:1:3"), "05:1:1"))
 
         assertEquals("١٢٣", toArabicDigits(123))
         val share = formatAyatShareText(
