@@ -25,7 +25,8 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
 
 - Skema versi: `0.7.2-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
 - GitHub Actions (`Build Mushafku APK`) hanya berjalan manual lewat `workflow_dispatch` — tidak ada build otomatis saat push.
-- Pilihan `build_mode`: `release-signed` (default), `minified-preview`, atau `debug`. Workflow menjalankan `testDebugUnitTest`, `assembleRelease`, dan `lintDebug` (error blocking), lalu mengunggah APK dan `SHA256SUMS.txt` ke GitHub Releases saat `publish_release=true`.
+- Pilihan `build_mode`: `release-signed` (default), `minified-preview`, atau `debug`. Workflow menjalankan `testDebugUnitTest`, `assembleRelease` (atau `assembleDebug` saat `build_mode=debug`), dan `lintDebug` (error blocking), lalu mengunggah APK dan `SHA256SUMS.txt` ke GitHub Releases saat `publish_release=true`.
+- Build lokal dari arsip sumber (tanpa `.git`/wrapper) memakai Gradle `9.7.1` dan JDK `21`; tanpa `.git`, `versionCode` default kembali ke `1` kecuali `APP_VERSION_CODE` diset.
 - Secret signing yang diperlukan: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `KEY_ALIAS`, dan `KEY_PASSWORD`. Simpan backup keystore di luar repo.
 
 ## Batasan
@@ -46,3 +47,4 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
   - Unduhan opsional: `Majed_al_Hamathani_Adhan.mp3`, `Ahmed_al_Imadi_Adhan.mp3`, `Mokhtar_Hadj_Slimane_Adhan.mp3`
 - **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL OFL 1.1; teks lisensi di [AMIRI-OFL.txt](app/src/main/assets/licenses/AMIRI-OFL.txt)).
 - **Jadwal sholat & kiblat:** [`com.batoulapps.adhan:adhan2`](https://github.com/batoulapps/adhan-kotlin) (MIT).
+- **Inspirasi desain navigasi & transisi pembuka:** [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) (GNU GPL v3.0).

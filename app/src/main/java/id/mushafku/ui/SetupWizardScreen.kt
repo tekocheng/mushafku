@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,7 +67,6 @@ import id.mushafku.data.SavedLocation
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
-import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
@@ -74,6 +74,8 @@ import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
 import id.mushafku.ui.theme.LocalExtraColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 
@@ -89,6 +91,8 @@ fun SetupWizardScreen(
     alarmModes: Map<PrayerSlot, PrayerAlertMode>,
     alFatihah: SurahSummary?,
     selectedQariId: String,
+    selectedRegularMuazinId: String,
+    selectedFajrMuazinId: String,
     downloader: AudioDownloader,
     audioRevision: Int,
     playback: PlaybackState,
@@ -277,6 +281,8 @@ fun SetupWizardScreen(
                     AudioTestSection(
                         alFatihah = alFatihah,
                         selectedQariId = selectedQariId,
+                        selectedRegularMuazinId = selectedRegularMuazinId,
+                        selectedFajrMuazinId = selectedFajrMuazinId,
                         downloader = downloader,
                         audioRevision = audioRevision,
                         playback = playback,
@@ -599,6 +605,8 @@ fun PermissionCard(
 fun AudioTestSection(
     alFatihah: SurahSummary?,
     selectedQariId: String,
+    selectedRegularMuazinId: String,
+    selectedFajrMuazinId: String,
     downloader: AudioDownloader,
     audioRevision: Int,
     playback: PlaybackState,
@@ -609,17 +617,19 @@ fun AudioTestSection(
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
-    val store = remember(context) { UserStore(context) }
-    val regularMuazin = MuazinCatalog.regularById(store.selectedRegularMuazinId)
-    val fajrMuazin = MuazinCatalog.fajrById(store.selectedFajrMuazinId)
+    val regularMuazin = MuazinCatalog.regularById(selectedRegularMuazinId)
+    val fajrMuazin = MuazinCatalog.fajrById(selectedFajrMuazinId)
     val adzanRunning by AdzanService.isRunning.collectAsState()
     val adzanLabel by AdzanService.activeLabel.collectAsState()
     var showQariDialog by remember { mutableStateOf(false) }
 
     val mediaId = "$selectedQariId:1"
     val isQuranPlaying = playback.mediaId == mediaId && playback.isPlaying
-    val isDownloaded = remember(selectedQariId, audioRevision) {
-        downloader.isDownloaded(selectedQariId, 1)
+    var isDownloaded by remember(selectedQariId, downloader) { mutableStateOf(false) }
+    LaunchedEffect(selectedQariId, audioRevision, downloader) {
+        isDownloaded = withContext(Dispatchers.IO) {
+            downloader.isDownloaded(selectedQariId, 1)
+        }
     }
 
     Surface(
@@ -665,7 +675,7 @@ fun AudioTestSection(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         onClick = { AdzanService.startTest(context, PrayerSlot.DZUHUR) },
                     ) {
-                        Text("Adzan Biasa")
+                        Text("Dzuhur–Isya")
                     }
                     OutlinedButton(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),

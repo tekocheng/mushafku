@@ -3,10 +3,12 @@ package id.mushafku.data
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -93,8 +95,6 @@ object AppUpdater {
     const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
     const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     fun shouldAutoCheck(lastSuccessMillis: Long, nowMillis: Long, enabled: Boolean): Boolean =
         enabled && (nowMillis - lastSuccessMillis >= AUTO_CHECK_INTERVAL_MS)
 
@@ -104,7 +104,7 @@ object AppUpdater {
         channel: UpdateChannel,
     ): AvailableUpdate? {
         val current = ParsedVersion.parse(currentVersionName) ?: return null
-        val releases = json.decodeFromString<List<GhRelease>>(payload)
+        val releases = AppJson.decodeFromString<List<GhRelease>>(payload)
         return selectBestUpdate(releases, current, channel)
     }
 
@@ -114,7 +114,7 @@ object AppUpdater {
         channel: UpdateChannel,
     ): AvailableUpdate? {
         val current = ParsedVersion.parse(currentVersionName) ?: return null
-        val release = json.decodeFromString<GhRelease>(payload)
+        val release = AppJson.decodeFromString<GhRelease>(payload)
         return selectBestUpdate(listOf(release), current, channel)
     }
 
@@ -236,42 +236,52 @@ object AppUpdater {
             } ?: error("Checksum SHA256SUMS.txt tidak tersedia untuk rilis ini")
 
             val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Keep only the latest downloaded APK.
-            updateDir.listFiles()?.forEach { it.delete() }
             val target = File(updateDir, update.apkName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
 
-            val conn = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mushafku-Updater")
-            }
-            try {
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                    error("Gagal mengunduh APK (HTTP ${conn.responseCode})")
-                }
-                var lastPct = -1
-                conn.inputStream.use { input ->
-                    AudioDownloader.writeAtomically(
-                        input = input,
-                        target = target,
-                        expectedBytes = conn.contentLengthLong,
-                        deletePartOnError = true,
-                        onProgress = { p ->
-                            val pct = (p * 100f).toInt()
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                onProgress(p)
-                            }
-                        },
-                    )
-                }
-            } finally {
-                conn.disconnect()
-            }
+            AudioDownloader.withTargetLock(target) {
+                // Keep only the latest downloaded APK without deleting an active download's .part file.
+                updateDir.listFiles()?.filter { it.name != target.name && !it.name.endsWith(".part") }
+                    ?.forEach { it.delete() }
 
-            verifyOrDeleteApk(target, expectedHash)
-            target
+                val conn = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mushafku-Updater")
+                }
+                val ctx = currentCoroutineContext()
+                val cancelHandle = ctx[Job]?.invokeOnCancellation {
+                    runCatching { conn.disconnect() }
+                }
+                try {
+                    if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                        error("Gagal mengunduh APK (HTTP ${conn.responseCode})")
+                    }
+                    var lastPct = -1
+                    conn.inputStream.use { input ->
+                        AudioDownloader.writeAtomically(
+                            input = input,
+                            target = target,
+                            expectedBytes = conn.contentLengthLong,
+                            deletePartOnError = true,
+                            onProgress = { p ->
+                                val pct = (p * 100f).toInt()
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(p)
+                                }
+                            },
+                            isCancelled = { !ctx.isActive },
+                        )
+                    }
+                } finally {
+                    cancelHandle?.dispose()
+                    conn.disconnect()
+                }
+
+                verifyOrDeleteApk(target, expectedHash)
+                target
+            }
         }.onFailure { err ->
             if (err is CancellationException) throw err
         }

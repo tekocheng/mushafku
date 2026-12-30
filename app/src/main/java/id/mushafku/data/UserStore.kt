@@ -25,16 +25,17 @@ enum class FontSizePreset(
 
 class UserStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("mushafku_prefs", Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true }
+
+    private inline fun <reified T : Enum<T>> readEnum(key: String, default: T): T =
+        runCatching { enumValueOf<T>(prefs.getString(key, default.name) ?: default.name) }
+            .getOrDefault(default)
 
     var selectedQariId: String
         get() = prefs.getString(KEY_QARI, QariCatalog.DEFAULT_ID) ?: QariCatalog.DEFAULT_ID
         set(value) = prefs.edit { putString(KEY_QARI, value) }
 
     var themeMode: ThemeMode
-        get() = runCatching {
-            ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
-        }.getOrDefault(ThemeMode.SYSTEM)
+        get() = readEnum(KEY_THEME, ThemeMode.SYSTEM)
         set(value) = prefs.edit { putString(KEY_THEME, value.name) }
 
     var lastRead: Pair<Int, Int>?
@@ -52,11 +53,11 @@ class UserStore(context: Context) {
         get() {
             val raw = prefs.getString(KEY_LOCATION, null)
             if (!raw.isNullOrBlank()) {
-                runCatching { return json.decodeFromString<SavedLocation>(raw) }
+                runCatching { return AppJson.decodeFromString<SavedLocation>(raw) }
             }
             return DEFAULT_LOCATION
         }
-        set(value) = prefs.edit { putString(KEY_LOCATION, json.encodeToString(value)) }
+        set(value) = prefs.edit { putString(KEY_LOCATION, AppJson.encodeToString(value)) }
 
     var selectedRegularMuazinId: String
         get() = prefs.getString(KEY_MUAZIN_REGULAR, MuazinCatalog.DEFAULT_REGULAR_ID)
@@ -71,7 +72,7 @@ class UserStore(context: Context) {
     fun getAlarmModes(): Map<PrayerSlot, PrayerAlertMode> {
         val raw = prefs.getString(KEY_ALARM_MODES, null)
         val legacy = prefs.getStringSet(KEY_ALARMS, emptySet())?.toSet() ?: emptySet()
-        return resolveAlarmModes(raw, legacy, json)
+        return resolveAlarmModes(raw, legacy, AppJson)
     }
 
     fun setAlarmMode(slot: PrayerSlot, mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> {
@@ -88,13 +89,14 @@ class UserStore(context: Context) {
 
     private fun saveAlarmModes(modes: Map<PrayerSlot, PrayerAlertMode>) {
         val raw = modes.entries.associate { it.key.key to it.value.name }
-        prefs.edit { putString(KEY_ALARM_MODES, json.encodeToString(raw)) }
+        prefs.edit {
+            putString(KEY_ALARM_MODES, AppJson.encodeToString(raw))
+            remove(KEY_ALARMS)
+        }
     }
 
     var updateChannel: UpdateChannel
-        get() = runCatching {
-            UpdateChannel.valueOf(prefs.getString(KEY_UPDATE_CHANNEL, UpdateChannel.STABLE.name) ?: UpdateChannel.STABLE.name)
-        }.getOrDefault(UpdateChannel.STABLE)
+        get() = readEnum(KEY_UPDATE_CHANNEL, UpdateChannel.STABLE)
         set(value) = prefs.edit { putString(KEY_UPDATE_CHANNEL, value.name) }
 
     var autoCheckUpdate: Boolean
@@ -118,14 +120,12 @@ class UserStore(context: Context) {
         set(value) = prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, value) }
 
     var fontSizePreset: FontSizePreset
-        get() = runCatching {
-            FontSizePreset.valueOf(prefs.getString(KEY_FONT_SIZE, FontSizePreset.NORMAL.name) ?: FontSizePreset.NORMAL.name)
-        }.getOrDefault(FontSizePreset.NORMAL)
+        get() = readEnum(KEY_FONT_SIZE, FontSizePreset.NORMAL)
         set(value) = prefs.edit { putString(KEY_FONT_SIZE, value.name) }
 
     fun getBookmarks(): List<BookmarkEntry> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
+        return runCatching { AppJson.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
     }
 
     fun toggleBookmark(entry: BookmarkEntry): List<BookmarkEntry> {
@@ -136,13 +136,13 @@ class UserStore(context: Context) {
         } else {
             current.add(0, entry)
         }
-        prefs.edit { putString(KEY_BOOKMARKS, json.encodeToString(current)) }
+        prefs.edit { putString(KEY_BOOKMARKS, AppJson.encodeToString(current)) }
         return current
     }
 
     fun removeBookmark(surah: Int, ayat: Int): List<BookmarkEntry> {
         val updated = getBookmarks().filterNot { it.surah == surah && it.ayat == ayat }
-        prefs.edit { putString(KEY_BOOKMARKS, json.encodeToString(updated)) }
+        prefs.edit { putString(KEY_BOOKMARKS, AppJson.encodeToString(updated)) }
         return updated
     }
 
@@ -150,7 +150,7 @@ class UserStore(context: Context) {
         fun resolveAlarmModes(
             modesJson: String?,
             legacyEnabledKeys: Set<String>,
-            json: Json = Json { ignoreUnknownKeys = true },
+            json: Json = AppJson,
         ): Map<PrayerSlot, PrayerAlertMode> {
             if (!modesJson.isNullOrBlank()) {
                 runCatching {

@@ -15,6 +15,7 @@ import com.batoulapps.adhan2.Qibla
 import com.batoulapps.adhan2.data.DateComponents
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.UserStore
+import id.mushafku.ui.MainActivity
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -146,7 +147,18 @@ object PrayerScheduler {
                 tomorrowTime = tomorrowSchedule.prayers.getValue(slot),
                 nowMillis = now,
             )
-            if (exact) {
+            if (mode == PrayerAlertMode.ADZAN) {
+                val showIntent = PendingIntent.getActivity(
+                    context,
+                    slot.requestCode + 100,
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                // setAlarmClock stays exempt from API 33+ SCHEDULE_EXACT_ALARM denial and Doze.
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(targetTime, showIntent), pi)
+            } else if (exact) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)

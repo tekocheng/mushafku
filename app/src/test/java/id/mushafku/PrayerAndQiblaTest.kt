@@ -12,6 +12,8 @@ import id.mushafku.prayer.PrayerSlot
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.qibla.HeadingMath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -47,10 +49,10 @@ class PrayerAndQiblaTest {
         expected.forEach { (slot, hhmm) ->
             val actual = LocalTime.parse(sched.formatTime(sched.prayers.getValue(slot)))
             val ref = LocalTime.parse(hhmm)
-            val diff = abs(actual.toSecondOfDay() - ref.toSecondOfDay()) / 60L
+            val diffSec = abs(actual.toSecondOfDay() - ref.toSecondOfDay()).toLong()
             assertTrue(
-                "$label ${slot.label}: actual=$actual ref=$ref diff=${diff}m (> ${toleranceMin}m)",
-                diff <= toleranceMin,
+                "$label ${slot.label}: actual=$actual ref=$ref diff=${diffSec}s (> ${toleranceMin * 60L}s)",
+                diffSec <= toleranceMin * 60L,
             )
         }
         // Assert timezone-aware ordering.
@@ -143,7 +145,14 @@ class PrayerAndQiblaTest {
                 it.schedule.prayers.getValue(PrayerSlot.SUBUH) < it.schedule.prayers.getValue(PrayerSlot.MAGHRIB)
             },
         )
-        assertEquals(schedule.first().gregorianDate, IslamicCalendar.toGregorian(ramadhanYear, 9, 1))
+        val startOfRamadhan = IslamicCalendar.toGregorian(ramadhanYear, 9, 1)
+        assertNotNull(startOfRamadhan)
+        assertEquals(schedule.first().gregorianDate, startOfRamadhan)
+
+        assertNull(IslamicCalendar.toHijri(LocalDate.of(1970, 1, 1)))
+        assertNull(IslamicCalendar.toGregorian(1200, 1, 1))
+        assertTrue(IslamicCalendar.ramadhanSchedule(jakarta, 1200).isEmpty())
+        assertTrue(IslamicCalendar.eventsForYear(1200).isEmpty())
 
         val events = IslamicCalendar.eventsForYear(1448)
         assertEquals(11, events.size)

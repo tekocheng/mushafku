@@ -290,6 +290,19 @@ fun ThemeMode.displayLabel(): String = when (this) {
     ThemeMode.DARK -> "Gelap"
 }
 
+@ExperimentalMaterial3Api
+@Composable
+fun segmentedButtonColors(
+    inactiveContainerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+) = SegmentedButtonDefaults.colors(
+    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    inactiveContainerColor = inactiveContainerColor,
+    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemePreferenceSection(
@@ -307,14 +320,7 @@ fun ThemePreferenceSection(
                     selected = themeMode == mode,
                     onClick = { onThemeChange(mode) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
+                    colors = segmentedButtonColors(),
                     icon = {},
                     label = {
                         Text(
@@ -367,14 +373,7 @@ fun UpdateChannelSegmentedRow(
                 selected = updateChannel == ch,
                 onClick = { onUpdateChannelChange(ch) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = channels.size),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    inactiveContainerColor = inactiveContainerColor,
-                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
+                colors = segmentedButtonColors(inactiveContainerColor = inactiveContainerColor),
                 icon = {},
                 label = {
                     Text(

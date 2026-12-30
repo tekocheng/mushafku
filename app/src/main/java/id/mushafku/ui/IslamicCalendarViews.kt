@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +74,7 @@ fun ImsakiyahView(
 
     YearSelectorCard(
         title = "Ramadhan $ramadhanYear H",
-        subtitle = "${location.shortLabel()} · $statusText",
+        subtitle = if (statusText.isEmpty()) location.shortLabel() else "${location.shortLabel()} · $statusText",
         year = ramadhanYear,
         onYearChange = onYearChange,
     )
@@ -149,9 +150,9 @@ fun MuslimCalendarView(
     val extra = LocalExtraColors.current
     val todayHijri = remember(today) { IslamicCalendar.toHijri(today) }
     val events = remember(hijriYear) { IslamicCalendar.eventsForYear(hijriYear) }
-    val nextEvent = remember(events, today, hijriYear, todayHijri.year) {
+    val nextEvent = remember(events, today, hijriYear, todayHijri?.year) {
         events.firstOrNull { !it.endDate.isBefore(today) }
-            ?: if (hijriYear == todayHijri.year && hijriYear < IslamicCalendar.MAX_SUPPORTED_YEAR) {
+            ?: if (todayHijri != null && hijriYear == todayHijri.year && hijriYear < IslamicCalendar.MAX_SUPPORTED_YEAR) {
                 // Keep countdown useful after Hari Tasyrik during the last ~16 days of Dzulhijjah.
                 IslamicCalendar.eventsForYear(hijriYear + 1).firstOrNull()
             } else {
@@ -161,7 +162,7 @@ fun MuslimCalendarView(
 
     YearSelectorCard(
         title = "Kalender Muslim $hijriYear H",
-        subtitle = "Hari ini: ${todayHijri.format()}",
+        subtitle = todayHijri?.let { "Hari ini: ${it.format()}" } ?: "Tanggal Hijriah di luar rentang dukungan",
         year = hijriYear,
         onYearChange = onYearChange,
     )
@@ -330,9 +331,10 @@ private fun TableCell(
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     align: TextAlign = TextAlign.Center,
 ) {
+    val scaledWidth = width * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Text(
         text = text,
-        modifier = Modifier.width(width),
+        modifier = Modifier.width(scaledWidth),
         style = TextStyle(
             fontSize = 12.sp,
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,

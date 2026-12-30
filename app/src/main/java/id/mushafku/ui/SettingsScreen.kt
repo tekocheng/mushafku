@@ -290,6 +290,8 @@ fun SettingsScreen(
                         SettingsSection.AUDIO_TEST -> AudioTestSection(
                             alFatihah = alFatihah,
                             selectedQariId = selectedQariId,
+                            selectedRegularMuazinId = selectedRegularMuazinId,
+                            selectedFajrMuazinId = selectedFajrMuazinId,
                             downloader = downloader,
                             audioRevision = audioRevision,
                             playback = playback,
@@ -344,14 +346,7 @@ private fun DisplaySettingsContent(
                     selected = fontSizePreset == preset,
                     onClick = { onFontSizeChange(preset) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = presets.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
+                    colors = segmentedButtonColors(),
                     icon = {},
                     label = {
                         Text(

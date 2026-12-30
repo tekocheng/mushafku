@@ -54,38 +54,47 @@ object IslamicCalendar {
 
     fun monthName(month: Int): String = MONTH_NAMES.getOrElse(month - 1) { "—" }
 
-    fun toHijri(date: LocalDate): HijriDateParts {
-        val h = HijrahDate.from(date)
-        return HijriDateParts(
-            year = h.get(ChronoField.YEAR),
-            month = h.get(ChronoField.MONTH_OF_YEAR),
-            day = h.get(ChronoField.DAY_OF_MONTH),
-        )
-    }
+    fun toHijri(date: LocalDate): HijriDateParts? =
+        runCatching {
+            val h = HijrahDate.from(date)
+            val year = h.get(ChronoField.YEAR)
+            if (year !in MIN_SUPPORTED_YEAR..MAX_SUPPORTED_YEAR) return null
+            HijriDateParts(
+                year = year,
+                month = h.get(ChronoField.MONTH_OF_YEAR),
+                day = h.get(ChronoField.DAY_OF_MONTH),
+            )
+        }.getOrNull()
 
-    fun toGregorian(hYear: Int, hMonth: Int, hDay: Int): LocalDate =
-        LocalDate.from(HijrahDate.of(hYear, hMonth, hDay))
+    fun toGregorian(hYear: Int, hMonth: Int, hDay: Int): LocalDate? {
+        if (hYear !in MIN_SUPPORTED_YEAR..MAX_SUPPORTED_YEAR) return null
+        return runCatching { LocalDate.from(HijrahDate.of(hYear, hMonth, hDay)) }.getOrNull()
+    }
 
     /**
      * Returns the current Ramadhan year during months 1..9, or the upcoming Ramadhan year during months 10..12.
      */
     fun ramadhanYearFor(today: LocalDate): Int {
-        val h = toHijri(today)
-        return if (h.month <= RAMADHAN_MONTH) h.year else h.year + 1
+        val h = toHijri(today) ?: return MIN_SUPPORTED_YEAR
+        val year = if (h.month <= RAMADHAN_MONTH) h.year else h.year + 1
+        return year.coerceIn(MIN_SUPPORTED_YEAR, MAX_SUPPORTED_YEAR)
     }
 
     fun ramadhanSchedule(location: SavedLocation, hYear: Int): List<ImsakiyahDay> {
-        val first = HijrahDate.of(hYear, RAMADHAN_MONTH, 1)
-        val totalDays = first.lengthOfMonth()
-        val startGregorian = LocalDate.from(first)
-        return (1..totalDays).map { day ->
-            val date = startGregorian.plusDays((day - 1).toLong())
-            ImsakiyahDay(
-                ramadhanDay = day,
-                gregorianDate = date,
-                schedule = PrayerCalculator.calculate(location, date),
-            )
-        }
+        if (hYear !in MIN_SUPPORTED_YEAR..MAX_SUPPORTED_YEAR) return emptyList()
+        return runCatching {
+            val first = HijrahDate.of(hYear, RAMADHAN_MONTH, 1)
+            val totalDays = first.lengthOfMonth()
+            val startGregorian = LocalDate.from(first)
+            (1..totalDays).map { day ->
+                val date = startGregorian.plusDays((day - 1).toLong())
+                ImsakiyahDay(
+                    ramadhanDay = day,
+                    gregorianDate = date,
+                    schedule = PrayerCalculator.calculate(location, date),
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     private data class EventSpec(
@@ -111,9 +120,10 @@ object IslamicCalendar {
         EventSpec(12, 11, 3, "11–13 Dzulhijjah", "Hari Tasyrik", "Hari makan dan minum, tidak berpuasa"),
     )
 
-    fun eventsForYear(hYear: Int): List<IslamicEvent> =
-        EVENT_SPECS.map { spec ->
-            val start = toGregorian(hYear, spec.month, spec.day)
+    fun eventsForYear(hYear: Int): List<IslamicEvent> {
+        if (hYear !in MIN_SUPPORTED_YEAR..MAX_SUPPORTED_YEAR) return emptyList()
+        return EVENT_SPECS.mapNotNull { spec ->
+            val start = toGregorian(hYear, spec.month, spec.day) ?: return@mapNotNull null
             val end = start.plusDays((spec.spanDays - 1).toLong())
             IslamicEvent(
                 hijriLabel = spec.hijriLabel,
@@ -123,4 +133,5 @@ object IslamicCalendar {
                 endDate = end,
             )
         }
+    }
 }

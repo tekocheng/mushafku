@@ -6,9 +6,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.util.Locale
 
+val AppJson = Json { ignoreUnknownKeys = true }
+
 class QuranRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
     private var cachedIndex: List<SurahSummary>? = null
@@ -30,7 +31,7 @@ class QuranRepository(context: Context) {
     suspend fun getIndex(): List<SurahSummary> = withContext(Dispatchers.IO) {
         cachedIndex?.let { return@withContext it }
         val text = appContext.assets.open("quran/index.json").bufferedReader().use { it.readText() }
-        json.decodeFromString<List<SurahSummary>>(text).also { cachedIndex = it }
+        AppJson.decodeFromString<List<SurahSummary>>(text).also { cachedIndex = it }
     }
 
     suspend fun getSurah(number: Int): SurahDetail = withContext(Dispatchers.IO) {
@@ -38,7 +39,7 @@ class QuranRepository(context: Context) {
         synchronized(surahCache) { surahCache[number]?.let { return@withContext it } }
         val fileName = String.format(Locale.ROOT, "quran/surah/%03d.json", number)
         val text = appContext.assets.open(fileName).bufferedReader().use { it.readText() }
-        val detail = json.decodeFromString<SurahDetail>(text)
+        val detail = AppJson.decodeFromString<SurahDetail>(text)
         synchronized(surahCache) { surahCache[number] = detail }
         detail
     }
@@ -48,7 +49,7 @@ class QuranRepository(context: Context) {
         synchronized(tafsirCache) { tafsirCache[number]?.let { return@withContext it } }
         val fileName = String.format(Locale.ROOT, "quran/tafsir/%03d.json", number)
         val text = appContext.assets.open(fileName).bufferedReader().use { it.readText() }
-        val tafsir = json.decodeFromString<SurahTafsir>(text)
+        val tafsir = AppJson.decodeFromString<SurahTafsir>(text)
         synchronized(tafsirCache) { tafsirCache[number] = tafsir }
         tafsir
     }
@@ -56,12 +57,12 @@ class QuranRepository(context: Context) {
     suspend fun getCities(): List<CityPreset> = withContext(Dispatchers.IO) {
         cachedCities?.let { return@withContext it }
         val text = appContext.assets.open("cities.json").bufferedReader().use { it.readText() }
-        json.decodeFromString<List<CityPreset>>(text).also { cachedCities = it }
+        AppJson.decodeFromString<List<CityPreset>>(text).also { cachedCities = it }
     }
 
     suspend fun getDailyQuotes(): List<DailyQuote> = withContext(Dispatchers.IO) {
         cachedQuotes?.let { return@withContext it }
         val text = appContext.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
-        json.decodeFromString<List<DailyQuote>>(text).also { cachedQuotes = it }
+        AppJson.decodeFromString<List<DailyQuote>>(text).also { cachedQuotes = it }
     }
 }

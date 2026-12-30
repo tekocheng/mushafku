@@ -167,7 +167,7 @@ fun PrayerScreen(
     val todayHijri = remember(today) { IslamicCalendar.toHijri(today) }
     var viewMode by remember { mutableStateOf(PrayerViewMode.TODAY) }
     var ramadhanYear by remember { mutableIntStateOf(IslamicCalendar.ramadhanYearFor(today)) }
-    var calendarYear by remember { mutableIntStateOf(todayHijri.year) }
+    var calendarYear by remember { mutableIntStateOf(todayHijri?.year ?: IslamicCalendar.ramadhanYearFor(today)) }
 
     Column(
         modifier = Modifier
@@ -177,7 +177,7 @@ fun PrayerScreen(
     ) {
         Text("Jadwal Sholat", style = MaterialTheme.typography.titleLarge)
         Text(
-            "$dateLabel · ${todayHijri.format()}",
+            todayHijri?.let { "$dateLabel · ${it.format()}" } ?: dateLabel,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -189,14 +189,7 @@ fun PrayerScreen(
                     selected = viewMode == mode,
                     onClick = { viewMode = mode },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
+                    colors = segmentedButtonColors(),
                     icon = {},
                     label = {
                         Text(
@@ -213,27 +206,18 @@ fun PrayerScreen(
         Spacer(Modifier.height(12.dp))
 
         when (viewMode) {
-            PrayerViewMode.IMSAKIYAH -> {
-                ImsakiyahView(
-                    location = location,
-                    today = today,
-                    ramadhanYear = ramadhanYear,
-                    onYearChange = { ramadhanYear = it },
-                )
-                Spacer(Modifier.height(floatingBarBottomSpace()))
-                return@Column
-            }
-            PrayerViewMode.CALENDAR -> {
-                MuslimCalendarView(
-                    today = today,
-                    hijriYear = calendarYear,
-                    onYearChange = { calendarYear = it },
-                )
-                Spacer(Modifier.height(floatingBarBottomSpace()))
-                return@Column
-            }
-            PrayerViewMode.TODAY -> Unit
-        }
+            PrayerViewMode.IMSAKIYAH -> ImsakiyahView(
+                location = location,
+                today = today,
+                ramadhanYear = ramadhanYear,
+                onYearChange = { ramadhanYear = it },
+            )
+            PrayerViewMode.CALENDAR -> MuslimCalendarView(
+                today = today,
+                hijriYear = calendarYear,
+                onYearChange = { calendarYear = it },
+            )
+            PrayerViewMode.TODAY -> {
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -426,6 +410,8 @@ fun PrayerScreen(
                         HorizontalDivider(color = extra.divider)
                     }
                 }
+            }
+        }
             }
         }
         Spacer(Modifier.height(floatingBarBottomSpace()))

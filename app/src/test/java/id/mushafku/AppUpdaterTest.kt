@@ -128,6 +128,34 @@ class AppUpdaterTest {
             "Perbaikan bug widget",
             AppUpdater.cleanReleaseNotes("**Perbaikan** bug widget\n**Full Changelog**: https://github.com/x/y/compare/a...b"),
         )
+        assertEquals(
+            "Catatan",
+            AppUpdater.cleanReleaseNotes("Catatan\nFull Changelog: https://github.com/x/y/compare/a...b"),
+        )
+        assertEquals(600, AppUpdater.cleanReleaseNotes("a".repeat(800)).length)
+    }
+
+    @Test
+    fun parseRejectsInvalidVersionStrings() {
+        assertNull(ParsedVersion.parse(""))
+        assertNull(ParsedVersion.parse("0.7.2-rc1"))
+        assertNull(ParsedVersion.parse("0.7"))
+        assertNull(ParsedVersion.parse("v0.7.2\nfoo"))
+    }
+
+    @Test
+    fun updaterRejectsDraftPrereleaseMissingApkAndForeignOrigin() {
+        val draft = """[{"tag_name":"v9.0.0","draft":true,"prerelease":false,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0","assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/Mushafku-v9.0.0.apk","size":100}]}]"""
+        assertNull(AppUpdater.findUpdateFromJson(draft, "0.1.0", UpdateChannel.CI))
+
+        val preSingle = """{"tag_name":"v9.0.0-ci.1.aaaa111","draft":false,"prerelease":true,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0-ci.1.aaaa111","assets":[{"name":"Mushafku-v9.0.0-ci.1.aaaa111.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0-ci.1.aaaa111/Mushafku-v9.0.0-ci.1.aaaa111.apk","size":100}]}"""
+        assertNull(AppUpdater.findUpdateFromSingleReleaseJson(preSingle, "0.1.0", UpdateChannel.STABLE))
+
+        val noApk = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/SHA256SUMS.txt","size":100}]}]"""
+        assertNull(AppUpdater.findUpdateFromJson(noApk, "0.1.0", UpdateChannel.STABLE))
+
+        val foreignOrigin = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0","assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://evil.example/Mushafku-v9.0.0.apk","size":100}]}]"""
+        assertNull(AppUpdater.findUpdateFromJson(foreignOrigin, "0.1.0", UpdateChannel.STABLE))
     }
 
     @Test
@@ -135,6 +163,8 @@ class AppUpdaterTest {
         val hash = "a".repeat(64)
         val sums = "$hash  Mushafku-v0.1.0.apk\n${"b".repeat(64)}  other.apk\n"
         assertEquals(hash, AppUpdater.parseSha256ForFile(sums, "Mushafku-v0.1.0.apk"))
+        assertEquals(hash, AppUpdater.parseSha256ForFile("${hash.uppercase()} *dist/Mushafku-v0.1.0.apk\n", "Mushafku-v0.1.0.apk"))
+        assertNull(AppUpdater.parseSha256ForFile("${"a".repeat(63)}  Mushafku-v0.1.0.apk\n", "Mushafku-v0.1.0.apk"))
         assertNull(AppUpdater.parseSha256ForFile(sums, "missing.apk"))
     }
 

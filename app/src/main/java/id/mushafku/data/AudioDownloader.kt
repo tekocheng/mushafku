@@ -1,8 +1,13 @@
 package id.mushafku.data
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -10,6 +15,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 class AudioDownloader(context: Context) {
     // Store audio in noBackupFilesDir so Android Auto Backup skips multi-MB MP3s.
@@ -93,46 +99,67 @@ class AudioDownloader(context: Context) {
                 onProgress(1f)
                 return@runCatching target
             }
-            semaphore.withPermit {
-                val conn = (URL(httpsUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Mushafku")
+            withTargetLock(target) {
+                if (target.isFile && target.length() > 0L) {
+                    onProgress(1f)
+                    return@withTargetLock target
                 }
-                try {
-                    val code = conn.responseCode
-                    if (code != HttpURLConnection.HTTP_OK) {
-                        error("Gagal mengunduh (HTTP $code)")
+                semaphore.withPermit {
+                    val conn = (URL(httpsUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Mushafku")
                     }
-                    val contentLength = conn.contentLengthLong
-                    conn.inputStream.use { input ->
-                        var lastPercent = -1
-                        writeAtomically(
-                            input = input,
-                            target = target,
-                            expectedBytes = contentLength,
-                            deletePartOnError = false,
-                            onProgress = { p ->
-                                val pct = (p * 100f).toInt()
-                                if (pct != lastPercent) {
-                                    lastPercent = pct
-                                    onProgress(p)
-                                }
-                            },
-                        )
+                    val ctx = currentCoroutineContext()
+                    val cancelHandle = ctx[Job]?.invokeOnCancellation {
+                        runCatching { conn.disconnect() }
                     }
-                } finally {
-                    conn.disconnect()
+                    try {
+                        val code = conn.responseCode
+                        if (code != HttpURLConnection.HTTP_OK) {
+                            error("Gagal mengunduh (HTTP $code)")
+                        }
+                        val contentLength = conn.contentLengthLong
+                        conn.inputStream.use { input ->
+                            var lastPercent = -1
+                            writeAtomically(
+                                input = input,
+                                target = target,
+                                expectedBytes = contentLength,
+                                deletePartOnError = true,
+                                onProgress = { p ->
+                                    val pct = (p * 100f).toInt()
+                                    if (pct != lastPercent) {
+                                        lastPercent = pct
+                                        onProgress(p)
+                                    }
+                                },
+                                isCancelled = { !ctx.isActive },
+                            )
+                        }
+                    } finally {
+                        cancelHandle?.dispose()
+                        conn.disconnect()
+                    }
                 }
             }
         }.onFailure { err ->
-            if (err is kotlinx.coroutines.CancellationException) throw err
+            if (err is CancellationException) throw err
         }
     }
 
     companion object {
         const val MAX_CONCURRENT_DOWNLOADS = 2
+
+        // shortcut: mutex map grows per unique downloaded file path; bounded in practice (~6.5k audio/update files max).
+        private val targetLocks = ConcurrentHashMap<String, Mutex>()
+
+        suspend fun <T> withTargetLock(target: File, block: suspend () -> T): T {
+            val key = runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)
+            val mutex = targetLocks.getOrPut(key) { Mutex() }
+            return mutex.withLock { block() }
+        }
 
         private fun safeQari(qariId: String): String =
             qariId.filter { it.isDigit() }.ifEmpty { QariCatalog.DEFAULT_ID }
@@ -188,6 +215,7 @@ class AudioDownloader(context: Context) {
             expectedBytes: Long,
             deletePartOnError: Boolean,
             onProgress: (Float) -> Unit = {},
+            isCancelled: () -> Boolean = { false },
         ): File {
             target.parentFile?.mkdirs()
             val part = File(target.parentFile, "${target.name}.part")
@@ -197,8 +225,10 @@ class AudioDownloader(context: Context) {
                 val buf = ByteArray(16 * 1024)
                 part.outputStream().use { out ->
                     while (true) {
+                        if (isCancelled()) throw CancellationException("Unduhan dibatalkan")
                         val read = input.read(buf)
                         if (read == -1) break
+                        if (isCancelled()) throw CancellationException("Unduhan dibatalkan")
                         out.write(buf, 0, read)
                         written += read
                         if (expectedBytes > 0L) {
@@ -211,7 +241,6 @@ class AudioDownloader(context: Context) {
                 if (expectedBytes > 0L && written != expectedBytes) {
                     error("Unduhan terputus ($written dari $expectedBytes byte)")
                 }
-                if (target.exists()) target.delete()
                 if (!part.renameTo(target)) {
                     part.copyTo(target, overwrite = true)
                     part.delete()
@@ -220,6 +249,9 @@ class AudioDownloader(context: Context) {
                 return target
             } catch (t: Throwable) {
                 if (deletePartOnError && part.exists()) part.delete()
+                if (t !is CancellationException && isCancelled()) {
+                    throw CancellationException("Unduhan dibatalkan")
+                }
                 throw t
             }
         }

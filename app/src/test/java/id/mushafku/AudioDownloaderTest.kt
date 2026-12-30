@@ -70,6 +70,68 @@ class AudioDownloaderTest {
     }
 
     @Test
+    fun deletePartOnErrorRemovesPartialAndPreservesExistingTarget() {
+        val dir = Files.createTempDirectory("mushafku-dl-cleanup").toFile()
+        try {
+            val target = AudioDownloader.fileFor(dir, "05", 2)
+            target.parentFile?.mkdirs()
+            val original = ByteArray(64) { 3 }
+            target.writeBytes(original)
+
+            var failed = false
+            try {
+                AudioDownloader.writeAtomically(
+                    input = ByteArrayInputStream(ByteArray(10) { 9 }),
+                    target = target,
+                    expectedBytes = 50L,
+                    deletePartOnError = true,
+                )
+            } catch (_: IllegalStateException) {
+                failed = true
+            }
+            assertTrue(failed)
+            assertFalse(File(target.parentFile, "002.mp3.part").exists())
+            assertTrue(target.readBytes().contentEquals(original))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unknownLengthAndEmptyStreamAreHandledSafely() {
+        val dir = Files.createTempDirectory("mushafku-dl-edge").toFile()
+        try {
+            val chunked = AudioDownloader.fileFor(dir, "05", 3)
+            val payload = ByteArray(128) { 5 }
+            AudioDownloader.writeAtomically(
+                input = ByteArrayInputStream(payload),
+                target = chunked,
+                expectedBytes = -1L,
+                deletePartOnError = true,
+            )
+            assertEquals(128L, chunked.length())
+
+            val empty = AudioDownloader.fileFor(dir, "05", 4)
+            var failed = false
+            try {
+                AudioDownloader.writeAtomically(
+                    input = ByteArrayInputStream(ByteArray(0)),
+                    target = empty,
+                    expectedBytes = -1L,
+                    deletePartOnError = true,
+                )
+            } catch (_: IllegalStateException) {
+                failed = true
+            }
+            assertTrue(failed)
+            assertFalse(empty.exists())
+            assertFalse(File(empty.parentFile, "004.mp3.part").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun statsForDirCountsFullAndAyahMp3AndIgnoresPartAndEmptyFiles() {
         val root = Files.createTempDirectory("mushafku-stats").toFile()
         try {

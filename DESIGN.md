@@ -10,16 +10,17 @@ No gradients, no neon accents, no glassmorphism, no soft elevation shadows acros
 
 | Token | Hex | Pair | Contrast | Requirement |
 |---|---|---|---|---|
-| `background` | `#F7F6F2` | `onBackground` `#1C1F1D` | 15.37:1 | >= 4.5:1 |
-| `surface` | `#FFFFFF` | `onSurface` `#1C1F1D` | 16.63:1 | >= 4.5:1 |
-| `surfaceVariant` | `#EFECE5` | `onSurfaceVariant` `#535854` | 6.16:1 | >= 4.5:1 |
-| `onSurfaceVariant` | `#535854` | `background` `#F7F6F2` | 6.72:1 | >= 4.5:1 |
+| `background` | `#F4F2EC` | `onBackground` `#1C1F1D` | 14.85:1 | >= 4.5:1 |
+| `surface` | `#F4F2EC` | `onSurface` `#1C1F1D` | 14.85:1 | >= 4.5:1 |
+| `surfaceContainer` | `#FFFFFF` | `onSurface` `#1C1F1D` | 16.63:1 | >= 4.5:1 |
+| `surfaceVariant` | `#EAE7DF` | `onSurfaceVariant` `#535854` | 5.88:1 | >= 4.5:1 |
+| `onSurfaceVariant` | `#535854` | `background` `#F4F2EC` | 6.49:1 | >= 4.5:1 |
 | `primary` | `#1F5E4B` | `onPrimary` `#FFFFFF` | 7.61:1 | >= 4.5:1 |
-| `primary` (text/link) | `#1F5E4B` | `background` `#F7F6F2` | 7.03:1 | >= 4.5:1 |
+| `primary` (text/link) | `#1F5E4B` | `background` `#F4F2EC` | 6.79:1 | >= 4.5:1 |
 | `primaryContainer` | `#E2EFEA` | `onPrimaryContainer` `#123C2F` | 10.37:1 | >= 4.5:1 |
 | `error` | `#9E2A2B` | `onError` `#FFFFFF` | 7.45:1 | >= 4.5:1 |
 | `warningContainer` | `#FBF0D9` | `onWarningContainer` `#7A4E00` | 6.36:1 | >= 4.5:1 |
-| `outline` (controls) | `#737067` | `surface` `#FFFFFF` / `background` `#F7F6F2` | 4.95:1 / 4.58:1 | >= 3.0:1 |
+| `outline` (controls) | `#737067` | `surfaceContainer` `#FFFFFF` / `background` `#F4F2EC` | 4.95:1 / 4.42:1 | >= 3.0:1 |
 | `outlineVariant` (hairline divider only) | `#DEDAD0` | decorative divider | — | non-interactive |
 
 ### Dark Theme (Slate Charcoal)
@@ -27,7 +28,8 @@ No gradients, no neon accents, no glassmorphism, no soft elevation shadows acros
 | Token | Hex | Pair | Contrast | Requirement |
 |---|---|---|---|---|
 | `background` | `#121513` | `onBackground` `#ECEFEA` | 15.85:1 | >= 4.5:1 |
-| `surface` | `#191D1A` | `onSurface` `#ECEFEA` | 14.69:1 | >= 4.5:1 |
+| `surface` | `#121513` | `onSurface` `#ECEFEA` | 15.85:1 | >= 4.5:1 |
+| `surfaceContainer` | `#1E2320` | `onSurface` `#ECEFEA` | 13.75:1 | >= 4.5:1 |
 | `surfaceVariant` | `#232925` | `onSurfaceVariant` `#ADB5AE` | 7.06:1 | >= 4.5:1 |
 | `onSurfaceVariant` | `#ADB5AE` | `background` `#121513` | 8.75:1 | >= 4.5:1 |
 | `primary` | `#76C1A6` | `onPrimary` `#0E2D23` | 7.01:1 | >= 4.5:1 |
@@ -35,7 +37,7 @@ No gradients, no neon accents, no glassmorphism, no soft elevation shadows acros
 | `primaryContainer` | `#1B3B30` | `onPrimaryContainer` `#CDEBE0` | 9.65:1 | >= 4.5:1 |
 | `error` | `#F0908E` | `onError` `#3D0B0C` | 7.26:1 | >= 4.5:1 |
 | `warningContainer` | `#332710` | `onWarningContainer` `#F0C674` | 9.06:1 | >= 4.5:1 |
-| `outline` (controls) | `#7A827C` | `surface` `#191D1A` / `background` `#121513` | 4.31:1 / 4.65:1 | >= 3.0:1 |
+| `outline` (controls) | `#7A827C` | `surfaceContainer` `#1E2320` / `background` `#121513` | 4.03:1 / 4.65:1 | >= 3.0:1 |
 | `outlineVariant` (hairline divider only) | `#2C342E` | decorative divider | — | non-interactive |
 
 ## Typography
@@ -48,7 +50,7 @@ No gradients, no neon accents, no glassmorphism, no soft elevation shadows acros
 ## Shape & Spacing
 
 - Base grid: `4dp` increments; screen horizontal padding `16dp`; card internal padding `16dp`.
-- Corner radii: cards & sheets `12dp`, buttons/inputs `8dp`, small status chips `6dp` (avoid uniform pill shapes everywhere).
+- Corner radii: cards `16dp` (with `12dp` theme `large` shape for sheets), buttons/inputs `8dp`, small status chips `6dp` (avoid uniform pill shapes everywhere).
 - Minimum tap target: `48×48dp` for every interactive control (`IconButton`, toggles, list actions).
 
 ## Iconography (`antislop-ui`)

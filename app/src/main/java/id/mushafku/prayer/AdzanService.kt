@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
@@ -24,12 +26,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class AdzanService : Service() {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaPlayer: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var lastStartId: Int = 0
+    private var isStopping: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == PrayerScheduler.ACTION_STOP_ADZAN) {
             stopAndCleanup()
             return START_NOT_STICKY
@@ -41,18 +48,46 @@ class AdzanService : Service() {
         ensureChannel(this)
 
         val notification = buildNotification(slot, isTest)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        val fgStarted = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        }
+        if (fgStarted.isFailure) {
+            showNormalReminder(this, slot)
+            stopSelf(lastStartId)
+            return START_NOT_STICKY
         }
 
+        isStopping = false
+        mainHandler.removeCallbacksAndMessages(null)
         _activeLabel.value = if (isTest) "Uji Adzan ${slot.label}" else "Waktu ${slot.label}"
         _isRunning.value = true
         QuranPlaybackService.pauseIfPlaying()
         acquireWakeLock()
+        requestAlarmFocus()
         playSelectedAdzan(slot)
         return START_NOT_STICKY
+    }
+
+    private fun requestAlarmFocus() {
+        val am = getSystemService(AudioManager::class.java) ?: return
+        abandonAlarmFocus()
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(alarmAudioAttributes())
+            .build()
+        audioFocusRequest = req
+        runCatching { am.requestAudioFocus(req) }
+    }
+
+    private fun abandonAlarmFocus() {
+        val req = audioFocusRequest ?: return
+        audioFocusRequest = null
+        getSystemService(AudioManager::class.java)?.let { am ->
+            runCatching { am.abandonAudioFocusRequest(req) }
+        }
     }
 
     private fun acquireWakeLock() {
@@ -80,27 +115,31 @@ class AdzanService : Service() {
     }
 
     private fun playFileAdzan(path: String) {
+        if (isStopping) return
         releasePlayer()
         runCatching {
             val player = MediaPlayer().apply {
                 setAudioAttributes(alarmAudioAttributes())
                 setDataSource(path)
+                setOnPreparedListener { mp ->
+                    if (!isStopping) mp.start() else stopAndCleanup()
+                }
                 setOnCompletionListener { stopAndCleanup() }
                 setOnErrorListener { _, _, _ ->
                     // Defer fallback so we do not release the MediaPlayer dispatching this callback.
-                    Handler(Looper.getMainLooper()).post { playRawAdzan(R.raw.adzan_regular) }
+                    mainHandler.post { if (!isStopping) playRawAdzan(R.raw.adzan_regular) }
                     true
                 }
-                prepare()
-                start()
+                prepareAsync()
             }
             mediaPlayer = player
         }.onFailure {
-            playRawAdzan(R.raw.adzan_regular)
+            if (!isStopping) playRawAdzan(R.raw.adzan_regular)
         }
     }
 
     private fun playRawAdzan(rawResId: Int) {
+        if (isStopping) return
         releasePlayer()
         runCatching {
             val player = MediaPlayer().apply {
@@ -108,13 +147,15 @@ class AdzanService : Service() {
                 resources.openRawResourceFd(rawResId).use { afd ->
                     setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 }
+                setOnPreparedListener { mp ->
+                    if (!isStopping) mp.start() else stopAndCleanup()
+                }
                 setOnCompletionListener { stopAndCleanup() }
                 setOnErrorListener { _, _, _ ->
                     stopAndCleanup()
                     true
                 }
-                prepare()
-                start()
+                prepareAsync()
             }
             mediaPlayer = player
         }.onFailure {
@@ -165,17 +206,23 @@ class AdzanService : Service() {
     }
 
     private fun stopAndCleanup() {
+        isStopping = true
+        mainHandler.removeCallbacksAndMessages(null)
         releasePlayer()
+        abandonAlarmFocus()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         _isRunning.value = false
         _activeLabel.value = null
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(lastStartId)
     }
 
     override fun onDestroy() {
+        isStopping = true
+        mainHandler.removeCallbacksAndMessages(null)
         releasePlayer()
+        abandonAlarmFocus()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         _isRunning.value = false

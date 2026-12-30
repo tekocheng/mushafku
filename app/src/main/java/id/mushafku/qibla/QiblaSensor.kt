@@ -6,6 +6,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.view.Display
+import android.view.Surface
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 enum class CompassAccuracy(val label: String) {
@@ -62,9 +67,12 @@ class QiblaSensor(
     private val lon: Double,
     private val onUpdate: (CompassState) -> Unit,
 ) : SensorEventListener {
-    private val sensorManager = context.getSystemService(SensorManager::class.java)
+    private val appContext = context.applicationContext
+    private val displayContextRef = WeakReference(context)
+    private val sensorManager = appContext.getSystemService(SensorManager::class.java)
     private val rotationSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     private val rotationMatrix = FloatArray(9)
+    private val remappedMatrix = FloatArray(9)
     private val orientationAngles = FloatArray(3)
     private val declination = runCatching {
         GeomagneticField(lat.toFloat(), lon.toFloat(), 0f, System.currentTimeMillis()).declination
@@ -87,16 +95,40 @@ class QiblaSensor(
         sensorManager?.unregisterListener(this)
     }
 
+    private fun displayRotation(): Int = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            displayContextRef.get()?.display?.rotation
+                ?: appContext.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        } else {
+            appContext.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        }
+    }.getOrNull() ?: Surface.ROTATION_0
+
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
         SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-        SensorManager.getOrientation(rotationMatrix, orientationAngles)
+        val matrix = when (displayRotation()) {
+            Surface.ROTATION_90 -> {
+                SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, remappedMatrix)
+                remappedMatrix
+            }
+            Surface.ROTATION_180 -> {
+                SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y, remappedMatrix)
+                remappedMatrix
+            }
+            Surface.ROTATION_270 -> {
+                SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, remappedMatrix)
+                remappedMatrix
+            }
+            else -> rotationMatrix
+        }
+        SensorManager.getOrientation(matrix, orientationAngles)
         val magneticAzimuth = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
         val trueAzimuth = HeadingMath.normalizeDegrees(magneticAzimuth + declination)
         val next = smoothedHeading?.let { HeadingMath.smoothAngle(it, trueAzimuth) } ?: trueAzimuth
         smoothedHeading = next
         val prev = lastEmittedHeading
-        if (prev == null || kotlin.math.abs(HeadingMath.shortestAngleDelta(prev, next)) >= 0.5f) {
+        if (prev == null || abs(HeadingMath.shortestAngleDelta(prev, next)) >= 0.5f) {
             lastEmittedHeading = next
             onUpdate(CompassState(next, currentAccuracy, declination))
         }

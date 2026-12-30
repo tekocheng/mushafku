@@ -4,8 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import id.mushafku.R
 import kotlinx.coroutines.delay
@@ -33,7 +33,6 @@ import kotlinx.coroutines.delay
 fun OpeningSplash(onFinished: () -> Unit) {
     val emblemProgress = remember { Animatable(0f) }
     val titleProgress = remember { Animatable(0f) }
-    val blockerSource = remember { MutableInteractionSource() }
 
     LaunchedEffect(Unit) {
         emblemProgress.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
@@ -46,8 +45,15 @@ fun OpeningSplash(onFinished: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            // Absorb taps during the intro overlay so touches do not leak to MushafkuApp underneath.
-            .clickable(interactionSource = blockerSource, indication = null) {},
+            // Consume all pointer events and hide from TalkBack while the intro overlay is shown.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
         Column(

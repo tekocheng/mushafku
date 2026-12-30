@@ -7,14 +7,15 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import id.mushafku.R
+import id.mushafku.data.AppJson
 import id.mushafku.data.DailyQuote
 import id.mushafku.data.UserStore
 import id.mushafku.ui.MainActivity
-import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.ZoneId
 
@@ -44,7 +45,6 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_WIDGET_REFRESH = "id.mushafku.action.WIDGET_REFRESH"
         private const val MAX_WIDGET_HADITH_CHARS = 130
-        private val json = Json { ignoreUnknownKeys = true }
 
         /**
          * Selects a short daily hadith so 2-line widget text stays complete without mid-sentence truncation.
@@ -84,7 +84,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         private fun loadDailyHadith(context: Context, epochDay: Long): DailyQuote? =
             runCatching {
                 val raw = context.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
-                val quotes = json.decodeFromString<List<DailyQuote>>(raw)
+                val quotes = AppJson.decodeFromString<List<DailyQuote>>(raw)
                 pickDailyHadith(quotes, epochDay)
             }.getOrNull()
 
@@ -95,6 +95,8 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
             val schedule = PrayerCalculator.calculate(location, today)
             val next = PrayerCalculator.nextPrayer(location, now)
+            val nextMidnightMs = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            val nextRefreshMs = minOf(next.epochMillis, nextMidnightMs)
             val hijri = IslamicCalendar.toHijri(today)
             val hadith = loadDailyHadith(context, today.toEpochDay())
 
@@ -108,10 +110,6 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
-            val normalText = ContextCompat.getColor(context, R.color.widget_text)
-            val mutedText = ContextCompat.getColor(context, R.color.widget_muted)
-            val accentText = ContextCompat.getColor(context, R.color.widget_accent_text)
-
             val slots = listOf(
                 Triple(PrayerSlot.SUBUH, R.id.col_subuh, R.id.lbl_subuh to R.id.time_subuh),
                 Triple(PrayerSlot.DZUHUR, R.id.col_dzuhur, R.id.lbl_dzuhur to R.id.time_dzuhur),
@@ -123,7 +121,12 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_prayer).apply {
                 setOnClickPendingIntent(R.id.widget_root, pending)
                 setTextViewText(R.id.widget_location, location.shortLabel())
-                setTextViewText(R.id.widget_hijri, hijri.format())
+                if (hijri != null) {
+                    setViewVisibility(R.id.widget_hijri, View.VISIBLE)
+                    setTextViewText(R.id.widget_hijri, hijri.format())
+                } else {
+                    setViewVisibility(R.id.widget_hijri, View.GONE)
+                }
                 // Surface Imsak here so it does not duplicate the highlighted next-prayer column below.
                 setTextViewText(R.id.widget_next, "Imsak ${schedule.formatTime(schedule.imsakMillis)}")
 
@@ -132,8 +135,17 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                     val isNext = slot == next.slot
                     setTextViewText(timeId, schedule.formatTime(schedule.prayers.getValue(slot)))
                     setInt(colId, "setBackgroundResource", if (isNext) R.drawable.widget_chip_bg else 0)
-                    setTextColor(lblId, if (isNext) accentText else mutedText)
-                    setTextColor(timeId, if (isNext) accentText else normalText)
+                    // Omit setTextColor on non-highlighted columns so XML @color tokens follow dark/Monet switches.
+                    if (isNext) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            setColorStateList(lblId, "setTextColor", R.color.widget_accent_text)
+                            setColorStateList(timeId, "setTextColor", R.color.widget_accent_text)
+                        } else {
+                            val accentText = ContextCompat.getColor(context, R.color.widget_accent_text)
+                            setTextColor(lblId, accentText)
+                            setTextColor(timeId, accentText)
+                        }
+                    }
                 }
 
                 if (hadith != null) {
@@ -148,7 +160,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                     setViewVisibility(R.id.widget_quote_source, View.GONE)
                 }
             }
-            return views to next.epochMillis
+            return views to nextRefreshMs
         }
     }
 }
