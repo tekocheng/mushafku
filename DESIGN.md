@@ -4,7 +4,7 @@ Minimalist offline-first Islamic reader, prayer schedule, and Qibla compass for 
 
 ## Color Tokens & Verified WCAG AA Contrast
 
-No gradients, no neon accents, no glassmorphism, no soft elevation shadows across cards. Hierarchy comes from tonal surfaces and hairline borders (`1dp`). On Android 12+, Material You (Monet) dynamic colors are enabled by default and can be toggled off in Settings to use the verified static Light/Dark palettes below.
+No gradients, no neon accents, no glassmorphism, no soft elevation shadows across cards. Hierarchy comes from Material 3 tonal surface layers (`background`, `surfaceContainerLow`, `surfaceContainer`, `surfaceContainerHigh`, `secondaryContainer`) without wireframe borders around cards. On Android 12+, Material You (Monet) dynamic colors are enabled by default and can be toggled off in Settings to use the verified static Light/Dark palettes below.
 
 ### Light Theme (Warm Paper)
 

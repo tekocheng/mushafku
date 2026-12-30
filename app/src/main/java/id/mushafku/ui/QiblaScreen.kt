@@ -1,6 +1,5 @@
 package id.mushafku.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,7 +116,7 @@ fun QiblaScreen(
     val guidanceBg = when {
         aligned -> MaterialTheme.colorScheme.primaryContainer
         heading == null -> extra.warningContainer
-        else -> MaterialTheme.colorScheme.surface
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val guidanceFg = when {
         aligned -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -143,7 +142,7 @@ fun QiblaScreen(
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
     val outlineColor = MaterialTheme.colorScheme.outline
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val activeArrowColor = if (aligned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
@@ -177,7 +176,6 @@ fun QiblaScreen(
                 },
             color = guidanceBg,
             shape = MaterialTheme.shapes.large,
-            border = if (aligned || heading == null) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
@@ -237,9 +235,8 @@ fun QiblaScreen(
         // Minimal digital direction indicator: single arrow (straight up = aligned) + center bar.
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(
                 modifier = Modifier
@@ -378,9 +375,8 @@ fun QiblaScreen(
         val showWarning = compass.accuracy == CompassAccuracy.LOW || compass.accuracy == CompassAccuracy.UNAVAILABLE
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = if (showWarning) extra.warningContainer else MaterialTheme.colorScheme.surface,
+            color = if (showWarning) extra.warningContainer else MaterialTheme.colorScheme.surfaceContainer,
             shape = MaterialTheme.shapes.large,
-            border = if (showWarning) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -428,9 +424,8 @@ private fun ReadoutCard(
 ) {
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

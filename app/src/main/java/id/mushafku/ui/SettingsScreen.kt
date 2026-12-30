@@ -16,7 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +37,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -65,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.mushafku.BuildConfig
 import id.mushafku.R
 import id.mushafku.data.AudioDownloader
+import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.FontSizePreset
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.SurahSummary
@@ -106,6 +111,8 @@ fun SettingsScreen(
     autoCheckUpdate: Boolean,
     checkingUpdate: Boolean,
     updateStatus: String?,
+    latestFoundUpdate: AvailableUpdate?,
+    onShowPendingUpdate: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onFontSizeChange: (FontSizePreset) -> Unit,
@@ -120,8 +127,6 @@ fun SettingsScreen(
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
 ) {
-    val extra = LocalExtraColors.current
-
     AnimatedContent(
         targetState = section,
         transitionSpec = {
@@ -140,22 +145,22 @@ fun SettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text("Setelan", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Tampilan, suara, izin, dan pembaruan aplikasi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Spacer(Modifier.height(16.dp))
 
+                val aboutSubtitle = if (latestFoundUpdate != null) {
+                    "Tersedia ${latestFoundUpdate.tagName} · Jalur ${updateChannel.label}"
+                } else {
+                    "v${BuildConfig.VERSION_NAME} · Jalur ${updateChannel.label} · ${if (autoCheckUpdate) "Auto" else "Manual"}"
+                }
                 val rows = listOf(
                     Triple(
                         SettingsSection.DISPLAY,
-                        R.drawable.ic_nav_quran,
+                        R.drawable.ic_palette,
                         "${themeMode.displayLabel()} · Huruf ${fontSizePreset.label}",
                     ),
                     Triple(
                         SettingsSection.VOICES,
-                        R.drawable.ic_play,
+                        R.drawable.ic_mic,
                         "${QariCatalog.byId(selectedQariId).name} · ${MuazinCatalog.regularById(selectedRegularMuazinId).name}",
                     ),
                     Triple(
@@ -165,53 +170,61 @@ fun SettingsScreen(
                     ),
                     Triple(
                         SettingsSection.AUDIO_TEST,
-                        R.drawable.ic_nav_prayer,
-                        "Uji adzan biasa, Subuh, dan murottal",
+                        R.drawable.ic_volume,
+                        "Adzan biasa, Subuh, dan murottal",
                     ),
                     Triple(
                         SettingsSection.ABOUT,
-                        R.drawable.ic_download,
-                        "v${BuildConfig.VERSION_NAME} · Jalur ${updateChannel.label}",
+                        R.drawable.ic_info,
+                        aboutSubtitle,
                     ),
                 )
 
-                // Grouped stack shape modeled after KernelSU-Next (24dp outer / 8dp inner corners).
+                // Tonal grouped cards without wireframe borders (24dp outer / 6dp inner corners, 2dp gap).
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     rows.forEachIndexed { idx, (target, iconRes, subtitle) ->
-                        val top = if (idx == 0) 24.dp else 8.dp
-                        val bottom = if (idx == rows.lastIndex) 24.dp else 8.dp
+                        val top = if (idx == 0) 24.dp else 6.dp
+                        val bottom = if (idx == rows.lastIndex) 24.dp else 6.dp
+                        val hasUpdate = target == SettingsSection.ABOUT && latestFoundUpdate != null
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surface,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                             shape = RoundedCornerShape(
                                 topStart = top,
                                 topEnd = top,
                                 bottomStart = bottom,
                                 bottomEnd = bottom,
                             ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 66.dp)
+                                    .heightIn(min = 68.dp)
                                     .clickable { onOpenSection(target) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
                                     painter = painterResource(iconRes),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = if (hasUpdate) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(22.dp),
                                 )
-                                Spacer(Modifier.width(14.dp))
+                                Spacer(Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(target.title, style = MaterialTheme.typography.titleMedium)
                                     Text(
                                         subtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (hasUpdate) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -231,7 +244,7 @@ fun SettingsScreen(
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     navigationIcon = {
                         IconButton(onClick = { onOpenSection(null) }) {
                             Icon(painterResource(R.drawable.ic_back), contentDescription = "Kembali ke Setelan")
@@ -239,7 +252,6 @@ fun SettingsScreen(
                     },
                     title = { Text(activeSection.title, style = MaterialTheme.typography.titleMedium) },
                 )
-                HorizontalDivider(color = extra.divider)
 
                 Column(
                     modifier = Modifier
@@ -290,6 +302,8 @@ fun SettingsScreen(
                             autoCheckUpdate = autoCheckUpdate,
                             checkingUpdate = checkingUpdate,
                             updateStatus = updateStatus,
+                            latestFoundUpdate = latestFoundUpdate,
+                            onShowPendingUpdate = onShowPendingUpdate,
                             onUpdateChannelChange = onUpdateChannelChange,
                             onAutoCheckUpdateChange = onAutoCheckUpdateChange,
                             onCheckUpdateNow = onCheckUpdateNow,
@@ -302,6 +316,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DisplaySettingsContent(
     themeMode: ThemeMode,
@@ -318,35 +333,59 @@ private fun DisplaySettingsContent(
         onDynamicColorChange = onDynamicColorChange,
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Ukuran Huruf Al-Qur'an", style = MaterialTheme.typography.titleMedium)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FontSizePreset.entries.forEach { preset ->
-                val selected = fontSizePreset == preset
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            val presets = FontSizePreset.entries
+            presets.forEachIndexed { index, preset ->
+                SegmentedButton(
+                    selected = fontSizePreset == preset,
                     onClick = { onFontSizeChange(preset) },
-                    border = BorderStroke(
-                        if (selected) 2.dp else 1.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = presets.size),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
                     ),
-                ) {
-                    Text(
-                        preset.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+                    icon = {},
+                    label = {
+                        Text(
+                            preset.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    },
+                )
             }
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Pratinjau",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "${fontSizePreset.arabSp} sp",
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Text(
                         text = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ",
@@ -361,6 +400,7 @@ private fun DisplaySettingsContent(
                 Text(
                     text = "Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.",
                     fontSize = fontSizePreset.translationSp.sp,
+                    lineHeight = (fontSizePreset.translationSp + 6).sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -393,9 +433,8 @@ private fun VoicesSettingsContent(
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
         ) {
             Column {
                 QariCatalog.all.forEachIndexed { idx, qari ->
@@ -427,9 +466,8 @@ private fun VoicesSettingsContent(
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
         ) {
             Column {
                 MuazinCatalog.regular.forEachIndexed { idx, muazin ->
@@ -508,9 +546,8 @@ private fun VoicesSettingsContent(
         Text("Adzan Subuh", style = MaterialTheme.typography.titleMedium)
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
         ) {
             Column {
                 MuazinCatalog.fajr.forEachIndexed { idx, muazin ->
@@ -594,21 +631,53 @@ private fun PermissionsSettingsContent() {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AboutAndUpdateContent(
     updateChannel: UpdateChannel,
     autoCheckUpdate: Boolean,
     checkingUpdate: Boolean,
     updateStatus: String?,
+    latestFoundUpdate: AvailableUpdate?,
+    onShowPendingUpdate: () -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
 ) {
+    if (latestFoundUpdate != null) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Tersedia ${latestFoundUpdate.tagName}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        "Jalur ${if (latestFoundUpdate.isPrerelease) "CI" else "Stabil"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Button(onClick = onShowPendingUpdate) {
+                    Text("Pasang")
+                }
+            }
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -619,29 +688,31 @@ private fun AboutAndUpdateContent(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Cek update otomatis", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Maksimal 1x setiap 6 jam saat aplikasi dibuka",
+                        "Otomatis tiap 6 jam saat aplikasi dibuka atau kembali aktif.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(checked = autoCheckUpdate, onCheckedChange = onAutoCheckUpdateChange)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UpdateChannel.entries.forEach { ch ->
-                    val selected = updateChannel == ch
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val channels = UpdateChannel.entries
+                channels.forEachIndexed { index, ch ->
+                    SegmentedButton(
+                        selected = updateChannel == ch,
                         onClick = { onUpdateChannelChange(ch) },
-                        border = BorderStroke(
-                            if (selected) 2.dp else 1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = channels.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
                         ),
-                    ) {
-                        Text(
-                            "Jalur ${ch.label}",
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                        icon = {},
+                        label = { Text("Jalur ${ch.label}", maxLines = 1) },
+                    )
                 }
             }
             OutlinedButton(
@@ -664,9 +735,8 @@ private fun AboutAndUpdateContent(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Mushafku v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)

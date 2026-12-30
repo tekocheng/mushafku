@@ -64,6 +64,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -254,6 +257,7 @@ private fun MushafkuApp(
     var autoCheckUpdate by remember { mutableStateOf(store.autoCheckUpdate) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+    var latestFoundUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
     var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
@@ -337,6 +341,7 @@ private fun MushafkuApp(
             store.lastUpdateCheckMillis = System.currentTimeMillis()
             when (result) {
                 is UpdateCheckResult.UpdateFound -> {
+                    latestFoundUpdate = result.update
                     updateStatus = "Tersedia ${result.update.tagName}"
                     if (manual || store.dismissedUpdateTag != result.update.tagName) {
                         updateError = null
@@ -344,6 +349,7 @@ private fun MushafkuApp(
                     }
                 }
                 UpdateCheckResult.UpToDate -> {
+                    latestFoundUpdate = null
                     updateStatus = "Sudah versi terbaru (${channel.label})"
                     if (manual) showMessage("Sudah menggunakan versi terbaru.")
                 }
@@ -355,13 +361,18 @@ private fun MushafkuApp(
         }
     }
 
-    LaunchedEffect(setupCompleted) {
-        if (setupCompleted && autoCheckUpdate) {
-            val elapsed = System.currentTimeMillis() - store.lastUpdateCheckMillis
-            if (elapsed >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
-                runUpdateCheck(manual = false)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, setupCompleted, autoCheckUpdate, updateChannel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && setupCompleted && autoCheckUpdate) {
+                val elapsed = System.currentTimeMillis() - store.lastUpdateCheckMillis
+                if (elapsed >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+                    runUpdateCheck(manual = false)
+                }
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun playOrToggle(surah: SurahSummary, qariId: String) {
@@ -881,6 +892,13 @@ private fun MushafkuApp(
                                 autoCheckUpdate = autoCheckUpdate,
                                 checkingUpdate = checkingUpdate,
                                 updateStatus = updateStatus,
+                                latestFoundUpdate = latestFoundUpdate,
+                                onShowPendingUpdate = {
+                                    latestFoundUpdate?.let {
+                                        updateError = null
+                                        availableUpdate = it
+                                    }
+                                },
                                 onThemeChange = onThemeChange,
                                 onDynamicColorChange = onDynamicColorChange,
                                 onFontSizeChange = { preset ->
@@ -907,6 +925,7 @@ private fun MushafkuApp(
                                     updateChannel = ch
                                     store.updateChannel = ch
                                     store.dismissedUpdateTag = null
+                                    latestFoundUpdate = null
                                     updateStatus = null
                                 },
                                 onAutoCheckUpdateChange = { enabled ->
