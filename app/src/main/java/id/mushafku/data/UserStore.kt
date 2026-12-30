@@ -45,6 +45,24 @@ class UserStore(context: Context) {
         get() = prefs.getStringSet(KEY_ALARMS, emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet(KEY_ALARMS, value.toSet()).apply()
 
+    var updateChannel: UpdateChannel
+        get() = runCatching {
+            UpdateChannel.valueOf(prefs.getString(KEY_UPDATE_CHANNEL, UpdateChannel.STABLE.name) ?: UpdateChannel.STABLE.name)
+        }.getOrDefault(UpdateChannel.STABLE)
+        set(value) = prefs.edit().putString(KEY_UPDATE_CHANNEL, value.name).apply()
+
+    var autoCheckUpdate: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, value).apply()
+
+    var lastUpdateCheckMillis: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
+
+    var dismissedUpdateTag: String?
+        get() = prefs.getString(KEY_DISMISSED_UPDATE_TAG, null)
+        set(value) = prefs.edit().putString(KEY_DISMISSED_UPDATE_TAG, value).apply()
+
     fun getBookmarks(): List<BookmarkEntry> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
@@ -83,5 +101,9 @@ class UserStore(context: Context) {
         private const val KEY_LOCATION = "saved_location"
         private const val KEY_ALARMS = "enabled_alarms"
         private const val KEY_BOOKMARKS = "bookmarks_json"
+        private const val KEY_UPDATE_CHANNEL = "update_channel"
+        private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+        private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
+        private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
     }
 }

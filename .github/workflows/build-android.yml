@@ -15,9 +15,13 @@ on:
         description: "Optional stable versionName override (e.g. 0.1.0); blank uses 0.1.0-ci.<n>.<sha>"
         type: string
         default: ""
+      publish_release:
+        description: "Publish release-signed APK + SHA256SUMS.txt to GitHub Releases (required for in-app update)"
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -42,6 +46,28 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.7.1"
+
+      - name: Resolve version metadata
+        id: ver
+        env:
+          INPUT_VER: ${{ inputs.version_name || '' }}
+        run: |
+          set -euo pipefail
+          count="$(git rev-list --count HEAD)"
+          sha="$(git rev-parse --short HEAD)"
+          if [[ -n "${INPUT_VER}" ]]; then
+            version_name="${INPUT_VER#v}"
+          else
+            version_name="0.1.0-ci.${count}.${sha}"
+          fi
+          if [[ "${version_name}" == *-ci.* ]]; then
+            is_prerelease="true"
+          else
+            is_prerelease="false"
+          fi
+          echo "version_name=${version_name}" >> "${GITHUB_OUTPUT}"
+          echo "tag=v${version_name}" >> "${GITHUB_OUTPUT}"
+          echo "is_prerelease=${is_prerelease}" >> "${GITHUB_OUTPUT}"
 
       - name: Decode release keystore (optional)
         id: sign
@@ -72,7 +98,7 @@ jobs:
 
       - name: Run unit tests & build APK
         env:
-          APP_VERSION_NAME: ${{ inputs.version_name || '' }}
+          APP_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
           KEYSTORE_FILE: ${{ steps.sign.outputs.keystore_file }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -87,7 +113,45 @@ jobs:
             gradle --no-daemon --console=plain testDebugUnitTest assembleRelease -PallowDebugSigning=true
           fi
 
-      - name: Upload APK
+      - name: Package APK & SHA-256 checksum
+        if: env.BUILD_MODE == 'release-signed'
+        id: pkg
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          src_apk="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          out_dir="${RUNNER_TEMP}/release-out"
+          mkdir -p "${out_dir}"
+          apk_name="Mushafku-v${VERSION_NAME}.apk"
+          cp "${src_apk}" "${out_dir}/${apk_name}"
+          (cd "${out_dir}" && sha256sum "${apk_name}" > SHA256SUMS.txt)
+          cat "${out_dir}/SHA256SUMS.txt"
+          echo "out_dir=${out_dir}" >> "${GITHUB_OUTPUT}"
+          echo "apk_name=${apk_name}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish GitHub Release (CI or Stable)
+        if: env.BUILD_MODE == 'release-signed' && inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          IS_PRERELEASE: ${{ steps.ver.outputs.is_prerelease }}
+          OUT_DIR: ${{ steps.pkg.outputs.out_dir }}
+          APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          args=(--target "${GITHUB_SHA}" --title "Mushafku ${TAG}" --generate-notes)
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${OUT_DIR}/${APK_NAME}" "${OUT_DIR}/SHA256SUMS.txt" --clobber
+          else
+            gh release create "${TAG}" "${OUT_DIR}/${APK_NAME}" "${OUT_DIR}/SHA256SUMS.txt" "${args[@]}"
+          fi
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: mushafku-${{ env.BUILD_MODE }}-apk

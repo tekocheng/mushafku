@@ -1,0 +1,101 @@
+package id.mushafku
+
+import id.mushafku.data.AppUpdater
+import id.mushafku.data.ParsedVersion
+import id.mushafku.data.UpdateChannel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppUpdaterTest {
+    private val samplePayload = """
+        [
+          {
+            "tag_name": "v0.1.0-ci.2.aaaa111",
+            "prerelease": true,
+            "draft": false,
+            "html_url": "https://github.com/tekocheng/mushafku/releases/tag/v0.1.0-ci.2.aaaa111",
+            "body": "CI 2",
+            "assets": [
+              {
+                "name": "Mushafku-v0.1.0-ci.2.aaaa111.apk",
+                "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0-ci.2.aaaa111/Mushafku-v0.1.0-ci.2.aaaa111.apk",
+                "size": 1000
+              },
+              {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0-ci.2.aaaa111/SHA256SUMS.txt",
+                "size": 100
+              }
+            ]
+          },
+          {
+            "tag_name": "v0.1.0-ci.10.bbbb222",
+            "prerelease": true,
+            "draft": false,
+            "html_url": "https://github.com/tekocheng/mushafku/releases/tag/v0.1.0-ci.10.bbbb222",
+            "body": "CI 10",
+            "assets": [
+              {
+                "name": "Mushafku-v0.1.0-ci.10.bbbb222.apk",
+                "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0-ci.10.bbbb222/Mushafku-v0.1.0-ci.10.bbbb222.apk",
+                "size": 1000
+              }
+            ]
+          },
+          {
+            "tag_name": "v0.1.0",
+            "prerelease": false,
+            "draft": false,
+            "html_url": "https://github.com/tekocheng/mushafku/releases/tag/v0.1.0",
+            "body": "Stable",
+            "assets": [
+              {
+                "name": "Mushafku-v0.1.0.apk",
+                "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0/Mushafku-v0.1.0.apk",
+                "size": 1200
+              }
+            ]
+          }
+        ]
+    """.trimIndent()
+
+    @Test
+    fun versionOrderingHandlesCiAndStableCorrectly() {
+        val ci2 = ParsedVersion.parse("0.1.0-ci.2.aaaa111")!!
+        val ci10 = ParsedVersion.parse("0.1.0-ci.10.bbbb222")!!
+        val stable = ParsedVersion.parse("v0.1.0")!!
+        val nextCi = ParsedVersion.parse("0.2.0-ci.1.cccc333")!!
+
+        assertTrue(ci10 > ci2)
+        assertTrue(stable > ci10)
+        assertTrue(nextCi > stable)
+        assertEquals(ci10, ParsedVersion.parse("0.1.0-ci.10.bbbb222-debug"))
+    }
+
+    @Test
+    fun stableChannelIgnoresCiPrereleases() {
+        val found = AppUpdater.findUpdateFromJson(samplePayload, "0.1.0-ci.1.0000000", UpdateChannel.STABLE)
+        assertNotNull(found)
+        assertEquals("v0.1.0", found!!.tagName)
+
+        assertNull(AppUpdater.findUpdateFromJson(samplePayload, "0.1.0", UpdateChannel.STABLE))
+    }
+
+    @Test
+    fun ciChannelPicksHighestOverallIncludingStable() {
+        val found = AppUpdater.findUpdateFromJson(samplePayload, "0.1.0-ci.2.aaaa111", UpdateChannel.CI)
+        assertNotNull(found)
+        assertEquals("v0.1.0", found!!.tagName)
+    }
+
+    @Test
+    fun sha256SumsParserExtractsMatchingFileHash() {
+        val hash = "a".repeat(64)
+        val sums = "$hash  Mushafku-v0.1.0.apk\n${"b".repeat(64)}  other.apk\n"
+        assertEquals(hash, AppUpdater.parseSha256ForFile(sums, "Mushafku-v0.1.0.apk"))
+        assertNull(AppUpdater.parseSha256ForFile(sums, "missing.apk"))
+    }
+}

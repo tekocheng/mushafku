@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import id.mushafku.data.AudioDownloader
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.ThemeMode
+import id.mushafku.data.UpdateChannel
 import id.mushafku.ui.theme.LocalExtraColors
 
 @Composable
@@ -41,10 +43,17 @@ fun SavedSettingsScreen(
     selectedQariId: String,
     audioRevision: Int,
     themeMode: ThemeMode,
+    updateChannel: UpdateChannel,
+    autoCheckUpdate: Boolean,
+    checkingUpdate: Boolean,
+    updateStatus: String?,
     onOpenBookmark: (BookmarkEntry) -> Unit,
     onRemoveBookmark: (BookmarkEntry) -> Unit,
     onDeleteQariAudio: (String) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onUpdateChannelChange: (UpdateChannel) -> Unit,
+    onAutoCheckUpdateChange: (Boolean) -> Unit,
+    onCheckUpdateNow: () -> Unit,
 ) {
     val extra = LocalExtraColors.current
 
@@ -181,6 +190,73 @@ fun SavedSettingsScreen(
                     Text(
                         label,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text("Pembaruan Aplikasi", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cek update otomatis", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Maksimal 1x setiap 6 jam saat aplikasi dibuka",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = autoCheckUpdate,
+                        onCheckedChange = onAutoCheckUpdateChange,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    UpdateChannel.entries.forEach { ch ->
+                        val selected = updateChannel == ch
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { onUpdateChannelChange(ch) },
+                            border = BorderStroke(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            ),
+                        ) {
+                            Text(
+                                "Jalur ${ch.label}",
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !checkingUpdate,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = onCheckUpdateNow,
+                ) {
+                    Text(if (checkingUpdate) "Memeriksa..." else "Cek Update Sekarang")
+                }
+                if (updateStatus != null) {
+                    Text(
+                        updateStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

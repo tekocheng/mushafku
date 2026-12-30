@@ -4,7 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -16,9 +20,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -27,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,9 +58,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import id.mushafku.BuildConfig
 import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
+import id.mushafku.data.AppUpdater
 import id.mushafku.data.AudioDownloader
+import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.CityPreset
 import id.mushafku.data.QariCatalog
@@ -57,7 +71,10 @@ import id.mushafku.data.QuranRepository
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
+import id.mushafku.data.UpdateChannel
+import id.mushafku.data.UpdateCheckResult
 import id.mushafku.data.UserStore
+import java.io.File
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.ui.theme.MushafkuTheme
@@ -133,6 +150,14 @@ private fun MushafkuApp(
     var audioRevision by remember { mutableIntStateOf(0) }
     val downloadProgress = remember { mutableStateMapOf<String, Float>() }
 
+    var updateChannel by remember { mutableStateOf(store.updateChannel) }
+    var autoCheckUpdate by remember { mutableStateOf(store.autoCheckUpdate) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+    var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
 
@@ -189,6 +214,43 @@ private fun MushafkuApp(
 
     fun showMessage(msg: String) {
         scope.launch { snackbar.showSnackbar(msg) }
+    }
+
+    fun runUpdateCheck(manual: Boolean, channel: UpdateChannel = updateChannel) {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        updateStatus = if (manual) "Memeriksa update (${channel.label})..." else updateStatus
+        scope.launch {
+            val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME, channel)
+            checkingUpdate = false
+            store.lastUpdateCheckMillis = System.currentTimeMillis()
+            when (result) {
+                is UpdateCheckResult.UpdateFound -> {
+                    updateStatus = "Tersedia ${result.update.tagName}"
+                    if (manual || store.dismissedUpdateTag != result.update.tagName) {
+                        updateError = null
+                        availableUpdate = result.update
+                    }
+                }
+                UpdateCheckResult.UpToDate -> {
+                    updateStatus = "Sudah versi terbaru (${channel.label})"
+                    if (manual) showMessage("Sudah menggunakan versi terbaru.")
+                }
+                is UpdateCheckResult.Failed -> {
+                    updateStatus = result.message
+                    if (manual) showMessage(result.message)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (autoCheckUpdate) {
+            val elapsed = System.currentTimeMillis() - store.lastUpdateCheckMillis
+            if (elapsed >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+                runUpdateCheck(manual = false)
+            }
+        }
     }
 
     fun playOrToggle(surah: SurahSummary, qariId: String) {
@@ -407,6 +469,10 @@ private fun MushafkuApp(
                         selectedQariId = selectedQariId,
                         audioRevision = audioRevision,
                         themeMode = themeMode,
+                        updateChannel = updateChannel,
+                        autoCheckUpdate = autoCheckUpdate,
+                        checkingUpdate = checkingUpdate,
+                        updateStatus = updateStatus,
                         onOpenBookmark = { bm ->
                             activeTab = AppTab.QURAN
                             openSurah = bm.surah to bm.ayat
@@ -421,11 +487,133 @@ private fun MushafkuApp(
                             showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
                         },
                         onThemeChange = onThemeChange,
+                        onUpdateChannelChange = { ch ->
+                            updateChannel = ch
+                            store.updateChannel = ch
+                            store.dismissedUpdateTag = null
+                            updateStatus = null
+                        },
+                        onAutoCheckUpdateChange = { enabled ->
+                            autoCheckUpdate = enabled
+                            store.autoCheckUpdate = enabled
+                        },
+                        onCheckUpdateNow = { runUpdateCheck(manual = true) },
                     )
                 }
             }
         }
     }
+
+    val pendingUpdate = availableUpdate
+    if (pendingUpdate != null) {
+        val dlProgress = updateDownloadProgress
+        val channelLabel = if (pendingUpdate.isPrerelease) "CI" else "Stabil"
+        AlertDialog(
+            onDismissRequest = {
+                if (dlProgress == null) {
+                    store.dismissedUpdateTag = pendingUpdate.tagName
+                    availableUpdate = null
+                }
+            },
+            title = { Text("Update ${pendingUpdate.tagName} ($channelLabel)") },
+            text = {
+                Column {
+                    Text(
+                        "Versi terpasang: v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (pendingUpdate.notes.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(pendingUpdate.notes, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (pendingUpdate.apkSize > 0L) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Ukuran APK: ${AudioDownloader.formatBytes(pendingUpdate.apkSize)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (dlProgress != null) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { dlProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Mengunduh & verifikasi SHA-256 (${(dlProgress * 100).toInt()}%)...",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (updateError != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            updateError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = dlProgress == null,
+                    onClick = {
+                        store.dismissedUpdateTag = pendingUpdate.tagName
+                        availableUpdate = null
+                    },
+                ) {
+                    Text("Nanti")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = dlProgress == null,
+                    onClick = {
+                        updateError = null
+                        updateDownloadProgress = 0f
+                        scope.launch {
+                            val res = AppUpdater.downloadAndVerifyApk(context, pendingUpdate) { p ->
+                                scope.launch {
+                                    if (updateDownloadProgress != null) updateDownloadProgress = p
+                                }
+                            }
+                            updateDownloadProgress = null
+                            res.onSuccess { apkFile ->
+                                availableUpdate = null
+                                launchApkInstaller(context, apkFile, ::showMessage)
+                            }.onFailure { err ->
+                                updateError = err.message ?: "Gagal mengunduh update"
+                            }
+                        }
+                    },
+                ) {
+                    Text("Unduh & Pasang")
+                }
+            },
+        )
+    }
+}
+
+private fun launchApkInstaller(context: Context, apkFile: File, onMessage: (String) -> Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        onMessage("Aktifkan izin 'Instal aplikasi tidak dikenal' lalu ulangi.")
+        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        runCatching { context.startActivity(settingsIntent) }
+        return
+    }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(installIntent) }
+        .onFailure { onMessage("Tidak dapat membuka installer APK: ${it.message}") }
 }
 
 @SuppressLint("MissingPermission")

@@ -10,12 +10,13 @@ Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar 
 - **Alarm adzan lengkap:** `AlarmManager` memicu `AdzanService` (foreground service terpisah dengan `USAGE_ALARM`, jeda murottal bila sedang aktif, tombol **Hentikan**, auto-stop saat selesai). Memakai 2 file adzan terpisah (biasa + Subuh) di `res/raw/`.
 - **Arah kiblat offline:** `Sensor.TYPE_ROTATION_VECTOR` dengan koreksi deklinasi magnetik (`GeomagneticField`, Utara sejati vs magnetik), smoothing delta sudut terpendek (`359° ↔ 0°`), indikator akurasi + panduan kalibrasi, serta fallback derajat statis jika sensor tidak tersedia.
 - **Bookmark & terakhir baca:** tersimpan lokal di `SharedPreferences`.
+- **Auto / cek update (Stabil & CI):** memeriksa GitHub Releases `tekocheng/mushafku` (default otomatis maks. 1x/6 jam + tombol manual), mendukung pilihan jalur **Stabil** (`vX.Y.Z`) atau **CI** (`vX.Y.Z-ci.<n>.<sha>`), mengunduh APK + memverifikasi `SHA256SUMS.txt` sebelum membuka installer Android.
 - **Desain minimalis (`antislop-ui`):** token terang/gelap dengan kontras WCAG AA terhitung di [DESIGN.md](DESIGN.md) dan 1 set ikon outline monoline kustom.
 
 ## Versi & Build CI
 
 - Versi otomatis: `0.1.0-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
-- Build dijalankan manual lewat GitHub Actions (`Build Mushafku APK`, `workflow_dispatch`) dengan opsi `release-signed`, `minified-preview`, atau `debug`. Tidak ada auto-build saat push.
+- Build dijalankan manual lewat GitHub Actions (`Build Mushafku APK`, `workflow_dispatch`) dengan opsi `release-signed`, `minified-preview`, atau `debug`, serta `publish_release` (default `true`) yang mengunggah `Mushafku-v<ver>.apk` + `SHA256SUMS.txt` ke GitHub Releases (`--prerelease` otomatis untuk tag `-ci.`). Tidak ada auto-build saat push.
 - Keystore release disimpan di luar repository (backup wajib disimpan aman oleh pemilik). Secrets yang digunakan workflow:
   - `ANDROID_KEYSTORE_BASE64`
   - `ANDROID_KEYSTORE_PASSWORD`
