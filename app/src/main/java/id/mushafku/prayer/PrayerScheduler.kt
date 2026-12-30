@@ -115,6 +115,8 @@ object PrayerCalculator {
         Qibla(Coordinates(lat, lon)).direction
 }
 
+internal enum class AlarmScheduleKind { NONE, ALARM_CLOCK, EXACT, INEXACT }
+
 object PrayerScheduler {
     const val ACTION_TRIGGER_ADZAN = "id.mushafku.action.TRIGGER_ADZAN"
     const val ACTION_TRIGGER_IMSAK = "id.mushafku.action.TRIGGER_IMSAK"
@@ -122,6 +124,14 @@ object PrayerScheduler {
     const val EXTRA_SLOT_KEY = "slot_key"
     const val EXTRA_ALERT_MODE = "alert_mode"
     private const val IMSAK_REQUEST_CODE = 1006
+
+    internal fun resolveScheduleKind(mode: PrayerAlertMode, canScheduleExact: Boolean): AlarmScheduleKind =
+        when {
+            mode == PrayerAlertMode.OFF -> AlarmScheduleKind.NONE
+            mode == PrayerAlertMode.ADZAN && canScheduleExact -> AlarmScheduleKind.ALARM_CLOCK
+            canScheduleExact -> AlarmScheduleKind.EXACT
+            else -> AlarmScheduleKind.INEXACT
+        }
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -146,30 +156,38 @@ object PrayerScheduler {
         val exact = canScheduleExact(context)
 
         PrayerSlot.entries.forEach { slot ->
-            val pi = triggerPendingIntent(context, slot, modes[slot] ?: PrayerAlertMode.OFF)
-            am.cancel(pi)
             val mode = modes[slot] ?: PrayerAlertMode.OFF
-            if (mode == PrayerAlertMode.OFF) return@forEach
+            val pi = triggerPendingIntent(context, slot, mode)
+            am.cancel(pi)
+            val kind = resolveScheduleKind(mode, exact)
+            if (kind == AlarmScheduleKind.NONE) return@forEach
             val targetTime = nextTriggerMillis(
                 todayTime = todaySchedule.prayers.getValue(slot),
                 tomorrowTime = tomorrowSchedule.prayers.getValue(slot),
                 nowMillis = now,
             )
-            if (mode == PrayerAlertMode.ADZAN) {
-                val showIntent = PendingIntent.getActivity(
-                    context,
-                    slot.requestCode + 100,
-                    Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                // setAlarmClock stays exempt from API 33+ SCHEDULE_EXACT_ALARM denial and Doze.
-                am.setAlarmClock(AlarmManager.AlarmClockInfo(targetTime, showIntent), pi)
-            } else if (exact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
+            when (kind) {
+                AlarmScheduleKind.NONE -> Unit
+                AlarmScheduleKind.ALARM_CLOCK -> {
+                    val showIntent = PendingIntent.getActivity(
+                        context,
+                        slot.requestCode + 100,
+                        Intent(context, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    // setAlarmClock still needs SCHEDULE_EXACT_ALARM on API 33+; fall back if denied or revoked.
+                    if (runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(targetTime, showIntent), pi) }.isFailure) {
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
+                    }
+                }
+                AlarmScheduleKind.EXACT -> {
+                    if (runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi) }.isFailure) {
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
+                    }
+                }
+                AlarmScheduleKind.INEXACT -> am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, pi)
             }
         }
 
@@ -181,8 +199,11 @@ object PrayerScheduler {
                 tomorrowTime = tomorrowSchedule.imsakMillis,
                 nowMillis = now,
             )
-            if (exact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
+            val imsakKind = resolveScheduleKind(PrayerAlertMode.SILENT, exact)
+            if (imsakKind == AlarmScheduleKind.EXACT) {
+                if (runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi) }.isFailure) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
+                }
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetTime, imsakPi)
             }

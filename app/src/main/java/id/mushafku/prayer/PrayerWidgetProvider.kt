@@ -81,10 +81,15 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+        @Volatile
+        private var cachedQuotes: List<DailyQuote>? = null
+
         private fun loadDailyHadith(context: Context, epochDay: Long): DailyQuote? =
             runCatching {
-                val raw = context.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
-                val quotes = AppJson.decodeFromString<List<DailyQuote>>(raw)
+                val quotes = cachedQuotes ?: run {
+                    val raw = context.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
+                    AppJson.decodeFromString<List<DailyQuote>>(raw).also { cachedQuotes = it }
+                }
                 pickDailyHadith(quotes, epochDay)
             }.getOrNull()
 

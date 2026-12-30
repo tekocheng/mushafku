@@ -102,7 +102,7 @@ fun QiblaScreen(
 
     val heading = compass.headingDegrees
     val delta = heading?.let { HeadingMath.shortestAngleDelta(it, qiblaDeg.toFloat()) }
-    val aligned = delta != null && abs(delta) <= 5f
+    val aligned = heading != null && HeadingMath.isAligned(heading, qiblaDeg)
     val turnAbs = delta?.let { abs(it).roundToInt() }
 
     var wasAligned by remember { mutableStateOf(false) }

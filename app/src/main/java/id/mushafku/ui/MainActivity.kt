@@ -268,12 +268,16 @@ private fun MushafkuApp(
     val latestAutoNextRef = remember { mutableStateOf<((String?) -> Unit)?>(null) }
     val latestPlayerErrorFallbackRef = remember { mutableStateOf<((MediaItem?) -> Boolean)?>(null) }
 
+    fun syncRepeatMode(
+        mc: MediaController,
+        mode: AudioPlaybackMode = audioPlaybackMode,
+        itemCount: Int = mc.mediaItemCount,
+    ) {
+        mc.repeatMode = resolveRepeatMode(mode, itemCount)
+    }
+
     LaunchedEffect(controller, audioPlaybackMode) {
-        controller?.repeatMode = if (audioPlaybackMode == AudioPlaybackMode.REPEAT_ONE) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
-        }
+        controller?.let { syncRepeatMode(it, audioPlaybackMode) }
     }
 
     DisposableEffect(context) {
@@ -403,6 +407,14 @@ private fun MushafkuApp(
         if (mc.isPlaying) mc.pause() else mc.play()
     }
 
+    fun clearPlayback() {
+        controller?.let {
+            it.stop()
+            it.clearMediaItems()
+        }
+        playback = PlaybackState()
+    }
+
     fun playMediaItem(
         mediaId: String,
         localFile: File,
@@ -435,6 +447,7 @@ private fun MushafkuApp(
             )
             .build()
         mc.setMediaItem(item)
+        syncRepeatMode(mc, itemCount = 1)
         mc.prepare()
         mc.play()
     }
@@ -515,6 +528,7 @@ private fun MushafkuApp(
             val targetId = "$qariId:${surah.nomor}:$startAyat"
             val startIndex = resolvePlaylistStartIndex(items.map { it.mediaId }, targetId)
             currentMc.setMediaItems(items, startIndex, 0L)
+            syncRepeatMode(currentMc, itemCount = items.size)
             currentMc.prepare()
             currentMc.play()
         }
@@ -540,6 +554,7 @@ private fun MushafkuApp(
             }
             val currentMc = controller ?: return@launch
             currentMc.setMediaItem(item)
+            syncRepeatMode(currentMc, itemCount = 1)
             currentMc.prepare()
             currentMc.play()
         }
@@ -1010,7 +1025,7 @@ private fun MushafkuApp(
                             },
                             onDownload = { s -> downloadSurah(s, selectedQariId) },
                             onDeleteAudio = { s ->
-                                if (playback.mediaId == "$selectedQariId:${s.nomor}") controller?.stop()
+                                if (playback.mediaId == "$selectedQariId:${s.nomor}") clearPlayback()
                                 downloader.deleteSurah(selectedQariId, s.nomor)
                                 audioRevision++
                                 showMessage("Audio full ${s.namaLatin} dihapus.")
@@ -1018,14 +1033,14 @@ private fun MushafkuApp(
                             onPlayAyahToggle = { s, a -> playOrToggleAyah(s, a, selectedQariId) },
                             onDownloadAyah = { s, a -> downloadAyah(s, a, selectedQariId) },
                             onDeleteAyah = { s, a ->
-                                if (playback.mediaId == "$selectedQariId:${s.nomor}:$a") controller?.stop()
+                                if (playback.mediaId == "$selectedQariId:${s.nomor}:$a") clearPlayback()
                                 downloader.deleteAyah(selectedQariId, s.nomor, a)
                                 audioRevision++
                                 showMessage("Audio ayat $a dihapus.")
                             },
                             onToggleBatchAyahs = { s -> toggleBatchAyahs(s, selectedQariId) },
                             onDeleteAllAyahs = { s ->
-                                if (playback.mediaId?.startsWith("$selectedQariId:${s.nomor}:") == true) controller?.stop()
+                                if (playback.mediaId?.startsWith("$selectedQariId:${s.nomor}:") == true) clearPlayback()
                                 downloader.deleteSurahAyahs(selectedQariId, s.nomor)
                                 audioRevision++
                                 showMessage("Audio per ayat ${s.namaLatin} dihapus.")
@@ -1131,7 +1146,7 @@ private fun MushafkuApp(
                                     bookmarks = store.removeBookmark(bm.surah, bm.ayat)
                                 },
                                 onDeleteQariAudio = { qariId ->
-                                    if (playback.mediaId?.startsWith("$qariId:") == true) controller?.stop()
+                                    if (playback.mediaId?.startsWith("$qariId:") == true) clearPlayback()
                                     downloader.deleteQari(qariId)
                                     audioRevision++
                                     showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
@@ -1315,24 +1330,33 @@ private fun MushafkuApp(
                     onClick = {
                         updateError = null
                         updateDownloadProgress = 0f
-                        updateDownloadJob = scope.launch {
+                        val job = scope.launch(start = CoroutineStart.LAZY) {
+                            val currentJob = coroutineContext[Job]
                             try {
                                 val res = AppUpdater.downloadAndVerifyApk(context, pendingUpdate) { p ->
                                     mainHandler.post {
-                                        if (updateDownloadProgress != null) updateDownloadProgress = p
+                                        if (updateDownloadJob === currentJob && updateDownloadProgress != null) {
+                                            updateDownloadProgress = p
+                                        }
                                     }
                                 }
-                                updateDownloadProgress = null
-                                res.onSuccess { apkFile ->
-                                    availableUpdate = null
-                                    launchApkInstaller(context, apkFile, ::showMessage)
-                                }.onFailure { err ->
-                                    updateError = err.message ?: "Gagal mengunduh update"
+                                if (updateDownloadJob === currentJob) {
+                                    updateDownloadProgress = null
+                                    res.onSuccess { apkFile ->
+                                        availableUpdate = null
+                                        launchApkInstaller(context, apkFile, ::showMessage)
+                                    }.onFailure { err ->
+                                        updateError = err.message ?: "Gagal mengunduh update"
+                                    }
                                 }
                             } finally {
-                                updateDownloadJob = null
+                                if (updateDownloadJob === currentJob) {
+                                    updateDownloadJob = null
+                                }
                             }
                         }
+                        updateDownloadJob = job
+                        job.start()
                     },
                 ) {
                     Text("Unduh & Pasang")
@@ -1344,6 +1368,13 @@ private fun MushafkuApp(
 
 internal fun resolvePlaylistStartIndex(mediaIds: List<String>, targetId: String): Int =
     mediaIds.indexOfFirst { it == targetId }.coerceAtLeast(0)
+
+internal fun resolveRepeatMode(mode: AudioPlaybackMode, itemCount: Int): Int =
+    when {
+        mode != AudioPlaybackMode.REPEAT_ONE -> Player.REPEAT_MODE_OFF
+        itemCount > 1 -> Player.REPEAT_MODE_ALL
+        else -> Player.REPEAT_MODE_ONE
+    }
 
 internal fun nextPlaybackTarget(mediaId: String?, surahCounts: Map<Int, Int>): Pair<Int, Int?>? {
     val parts = mediaId?.split(":") ?: return null

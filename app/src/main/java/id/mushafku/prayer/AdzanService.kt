@@ -38,10 +38,6 @@ class AdzanService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        if (intent?.action == PrayerScheduler.ACTION_STOP_ADZAN) {
-            stopAndCleanup()
-            return START_NOT_STICKY
-        }
 
         val slotKey = intent?.getStringExtra(PrayerScheduler.EXTRA_SLOT_KEY)
         val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: PrayerSlot.DZUHUR
@@ -78,6 +74,15 @@ class AdzanService : Service() {
         abandonAlarmFocus()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(alarmAudioAttributes())
+            .setOnAudioFocusChangeListener({ focusChange ->
+                if (!isStopping && (
+                        focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                            focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                        )
+                ) {
+                    stopAndCleanup()
+                }
+            }, mainHandler)
             .build()
         audioFocusRequest = req
         runCatching { am.requestAudioFocus(req) }
@@ -206,7 +211,7 @@ class AdzanService : Service() {
         mediaPlayer = null
     }
 
-    private fun stopAndCleanup() {
+    private fun releaseResources() {
         isStopping = true
         mainHandler.removeCallbacksAndMessages(null)
         releasePlayer()
@@ -215,19 +220,16 @@ class AdzanService : Service() {
         wakeLock = null
         _isRunning.value = false
         _activeLabel.value = null
+    }
+
+    private fun stopAndCleanup() {
+        releaseResources()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(lastStartId)
     }
 
     override fun onDestroy() {
-        isStopping = true
-        mainHandler.removeCallbacksAndMessages(null)
-        releasePlayer()
-        abandonAlarmFocus()
-        wakeLock?.takeIf { it.isHeld }?.release()
-        wakeLock = null
-        _isRunning.value = false
-        _activeLabel.value = null
+        releaseResources()
         super.onDestroy()
     }
 

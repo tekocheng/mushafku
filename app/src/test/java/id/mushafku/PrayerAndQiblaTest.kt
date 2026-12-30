@@ -1,9 +1,12 @@
 package id.mushafku
 
+import androidx.media3.common.Player
+import id.mushafku.data.AudioPlaybackMode
 import id.mushafku.data.AyatItem
 import id.mushafku.data.DailyQuote
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.UserStore
+import id.mushafku.prayer.AlarmScheduleKind
 import id.mushafku.prayer.IslamicCalendar
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
@@ -16,6 +19,7 @@ import id.mushafku.ui.formatAyatShareText
 import id.mushafku.ui.nextPlaybackTarget
 import id.mushafku.ui.playingAyatForSurah
 import id.mushafku.ui.resolvePlaylistStartIndex
+import id.mushafku.ui.resolveRepeatMode
 import id.mushafku.ui.toArabicDigits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -138,6 +142,23 @@ class PrayerAndQiblaTest {
         assertEquals(1_006_000L, PrayerScheduler.nextTriggerMillis(1_006_000L, tomorrow, now))
         assertEquals(tomorrow, PrayerScheduler.nextTriggerMillis(1_005_000L, tomorrow, now))
         assertEquals(tomorrow, PrayerScheduler.nextTriggerMillis(999_000L, tomorrow, now))
+    }
+
+    @Test
+    fun alarmScheduleKindAndRepeatModeMatchPermissionsAndQueueSize() {
+        assertEquals(AlarmScheduleKind.NONE, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.OFF, canScheduleExact = true))
+        assertEquals(AlarmScheduleKind.NONE, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.OFF, canScheduleExact = false))
+        assertEquals(AlarmScheduleKind.ALARM_CLOCK, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.ADZAN, canScheduleExact = true))
+        assertEquals(AlarmScheduleKind.INEXACT, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.ADZAN, canScheduleExact = false))
+        assertEquals(AlarmScheduleKind.EXACT, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.NOTIF_ADZAN, canScheduleExact = true))
+        assertEquals(AlarmScheduleKind.INEXACT, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.NOTIF_ADZAN, canScheduleExact = false))
+        assertEquals(AlarmScheduleKind.EXACT, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.SILENT, canScheduleExact = true))
+        assertEquals(AlarmScheduleKind.INEXACT, PrayerScheduler.resolveScheduleKind(PrayerAlertMode.SILENT, canScheduleExact = false))
+
+        assertEquals(Player.REPEAT_MODE_OFF, resolveRepeatMode(AudioPlaybackMode.SINGLE, itemCount = 1))
+        assertEquals(Player.REPEAT_MODE_OFF, resolveRepeatMode(AudioPlaybackMode.AUTO_NEXT, itemCount = 7))
+        assertEquals(Player.REPEAT_MODE_ONE, resolveRepeatMode(AudioPlaybackMode.REPEAT_ONE, itemCount = 1))
+        assertEquals(Player.REPEAT_MODE_ALL, resolveRepeatMode(AudioPlaybackMode.REPEAT_ONE, itemCount = 7))
     }
 
     @Test

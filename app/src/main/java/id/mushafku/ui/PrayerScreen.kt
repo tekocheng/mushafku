@@ -330,7 +330,7 @@ fun PrayerScreen(
         }
 
         val needsExact = imsakReminderEnabled ||
-            alarmModes.values.any { it == PrayerAlertMode.NOTIF_ADZAN || it == PrayerAlertMode.SILENT }
+            alarmModes.values.any { it != PrayerAlertMode.OFF }
         if (needsExact && !canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Spacer(Modifier.height(12.dp))
             Surface(
