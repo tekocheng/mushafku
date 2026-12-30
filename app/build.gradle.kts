@@ -31,7 +31,7 @@ val gitShortSha = runCatching {
     }
 }.getOrNull()
 
-val baseVersion = "0.8.1"
+val baseVersion = "0.8.2"
 val resolvedVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: gitCommitCount
 val resolvedVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
     ?: if (gitShortSha != null) "$baseVersion-ci.$gitCommitCount.$gitShortSha" else baseVersion
