@@ -741,6 +741,11 @@ private fun AboutAndUpdateContent(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Mushafku v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
             Text(
+                "Dibuat oleh Muhammad Rezky. Aplikasi baca Al-Qur'an, jadwal sholat, dan arah kiblat yang bisa dipakai offline.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
                 "Kode aplikasi: GNU GPL v3.0.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
