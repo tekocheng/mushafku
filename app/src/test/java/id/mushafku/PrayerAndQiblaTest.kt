@@ -81,4 +81,15 @@ class PrayerAndQiblaTest {
         assertEquals("Utara", HeadingMath.cardinalLabel(359.0))
         assertEquals("Utara", HeadingMath.cardinalLabel(1.0))
     }
+
+    @Test
+    fun nextPrayerWrapsAfterIshaToTomorrowSubuh() {
+        val jakarta = SavedLocation("Jakarta", -6.2088, 106.8456, "Asia/Jakarta")
+        val today = PrayerCalculator.calculate(jakarta, date)
+        val afterIsha = today.prayers.getValue(PrayerSlot.ISYA) + 60_000L
+        val next = PrayerCalculator.nextPrayer(jakarta, afterIsha)
+        val tomorrow = PrayerCalculator.calculate(jakarta, date.plusDays(1))
+        assertEquals(PrayerSlot.SUBUH, next.slot)
+        assertEquals(tomorrow.prayers.getValue(PrayerSlot.SUBUH), next.epochMillis)
+    }
 }

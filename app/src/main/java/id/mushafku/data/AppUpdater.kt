@@ -1,6 +1,7 @@
 package id.mushafku.data
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -184,6 +185,8 @@ object AppUpdater {
             } finally {
                 conn.disconnect()
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             UpdateCheckResult.Failed("Tidak dapat memeriksa update: ${t.message ?: "offline"}")
         }
@@ -235,12 +238,18 @@ object AppUpdater {
                 conn.disconnect()
             }
 
-            val actualHash = sha256Of(target)
-            if (actualHash != expectedHash) {
-                target.delete()
-                error("Verifikasi SHA-256 gagal. APK dihapus demi keamanan.")
-            }
+            verifyOrDeleteApk(target, expectedHash)
             target
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+        }
+    }
+
+    fun verifyOrDeleteApk(apkFile: File, expectedSha256: String) {
+        val actualHash = sha256Of(apkFile)
+        if (actualHash != expectedSha256.lowercase()) {
+            apkFile.delete()
+            error("Verifikasi SHA-256 gagal. APK dihapus demi keamanan.")
         }
     }
 

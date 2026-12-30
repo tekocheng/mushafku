@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -596,38 +595,13 @@ fun SurahReaderScreen(
     }
 
     if (showQariDialog) {
-        AlertDialog(
-            onDismissRequest = { showQariDialog = false },
-            title = { Text("Pilih Qari") },
-            text = {
-                Column {
-                    QariCatalog.all.forEach { qari ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectQari(qari.id)
-                                    showQariDialog = false
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = qari.id == selectedQariId,
-                                onClick = {
-                                    onSelectQari(qari.id)
-                                    showQariDialog = false
-                                },
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(qari.name, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
+        QariPickerDialog(
+            selectedQariId = selectedQariId,
+            onSelectQari = { id ->
+                onSelectQari(id)
+                showQariDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { showQariDialog = false }) { Text("Tutup") }
-            },
+            onDismiss = { showQariDialog = false },
         )
     }
 
@@ -666,6 +640,41 @@ fun SurahReaderScreen(
             }
         }
     }
+}
+
+@Composable
+fun QariPickerDialog(
+    selectedQariId: String,
+    onSelectQari: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pilih Qari") },
+        text = {
+            Column {
+                QariCatalog.all.forEach { qari ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectQari(qari.id) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = qari.id == selectedQariId,
+                            onClick = { onSelectQari(qari.id) },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(qari.name, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Tutup") }
+        },
+    )
 }
 
 @Composable

@@ -4,10 +4,12 @@ import id.mushafku.data.AppUpdater
 import id.mushafku.data.ParsedVersion
 import id.mushafku.data.UpdateChannel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 
 class AppUpdaterTest {
     private val samplePayload = """
@@ -97,5 +99,27 @@ class AppUpdaterTest {
         val sums = "$hash  Mushafku-v0.1.0.apk\n${"b".repeat(64)}  other.apk\n"
         assertEquals(hash, AppUpdater.parseSha256ForFile(sums, "Mushafku-v0.1.0.apk"))
         assertNull(AppUpdater.parseSha256ForFile(sums, "missing.apk"))
+    }
+
+    @Test
+    fun verifyOrDeleteApkRemovesFileOnMismatchAndKeepsOnMatch() {
+        val dir = Files.createTempDirectory("mushafku-apk-verify").toFile()
+        try {
+            val file = java.io.File(dir, "app.apk").apply { writeBytes("hello".toByteArray()) }
+            val goodHash = AppUpdater.sha256Of(file)
+            AppUpdater.verifyOrDeleteApk(file, goodHash)
+            assertTrue(file.isFile)
+
+            var threw = false
+            try {
+                AppUpdater.verifyOrDeleteApk(file, "0".repeat(64))
+            } catch (_: IllegalStateException) {
+                threw = true
+            }
+            assertTrue(threw)
+            assertFalse(file.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

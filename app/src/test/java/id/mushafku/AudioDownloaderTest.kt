@@ -68,4 +68,23 @@ class AudioDownloaderTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun statsForDirCountsFullAndAyahMp3AndIgnoresPartAndEmptyFiles() {
+        val root = Files.createTempDirectory("mushafku-stats").toFile()
+        try {
+            val qariDir = File(root, "05").apply { mkdirs() }
+            File(qariDir, "001.mp3").writeBytes(ByteArray(100))
+            File(qariDir, "002.mp3.part").writeBytes(ByteArray(500))
+            File(qariDir, "empty.mp3").writeBytes(ByteArray(0))
+            val ayahDir = File(qariDir, "ayah/002").apply { mkdirs() }
+            File(ayahDir, "002001.mp3").writeBytes(ByteArray(40))
+            File(ayahDir, "002002.mp3").writeBytes(ByteArray(60))
+            val (count, bytes) = AudioDownloader.statsForDir(qariDir)
+            assertEquals(3, count)
+            assertEquals(200L, bytes)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

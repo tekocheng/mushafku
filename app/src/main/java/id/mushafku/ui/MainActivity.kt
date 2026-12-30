@@ -1,48 +1,25 @@
 package id.mushafku.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.FileProvider
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Build
 import android.os.Bundle
-import android.os.CancellationSignal
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,32 +32,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import id.mushafku.BuildConfig
-import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.data.AppUpdater
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.AvailableUpdate
-import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.CityPreset
 import id.mushafku.data.DailyQuote
-import id.mushafku.data.FontSizePreset
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SavedLocation
@@ -89,7 +57,6 @@ import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
 import id.mushafku.data.UpdateCheckResult
 import id.mushafku.data.UserStore
-import java.io.File
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
@@ -99,13 +66,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
-
-private enum class AppTab(val label: String, val iconRes: Int) {
-    QURAN("Qur'an", R.drawable.ic_nav_quran),
-    PRAYER("Sholat", R.drawable.ic_nav_prayer),
-    QIBLA("Kiblat", R.drawable.ic_nav_qibla),
-    SAVED("Tersimpan", R.drawable.ic_bookmark),
-}
 
 data class PlaybackState(
     val mediaId: String? = null,
@@ -213,6 +173,13 @@ private fun MushafkuApp(
 
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             playback = playback.copy(mediaId = mediaItem?.mediaId)
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            playback = playback.copy(isPlaying = false, isBuffering = false)
+                            scope.launch {
+                                snackbar.showSnackbar("Gagal memutar audio. Periksa koneksi atau unduh dulu.")
+                            }
                         }
                     }
                     mc.addListener(listener)
@@ -396,6 +363,8 @@ private fun MushafkuApp(
         batchAyahStatus[key] = done to total
         batchJobs[key] = scope.launch {
             var failed = 0
+            var consecutiveFailed = 0
+            var abortedOffline = false
             try {
                 for (ayat in 1..total) {
                     if (downloader.isAyahDownloaded(qariId, surah.nomor, ayat)) continue
@@ -403,15 +372,24 @@ private fun MushafkuApp(
                     val res = downloader.downloadAyah(qariId, surah.nomor, ayat, url) {}
                     if (res.isSuccess) {
                         done++
+                        consecutiveFailed = 0
                         audioRevision++
                         batchAyahStatus[key] = done to total
                     } else {
                         failed++
+                        consecutiveFailed++
+                        if (consecutiveFailed >= 3) {
+                            abortedOffline = true
+                            break
+                        }
                     }
                 }
                 showMessage(
-                    if (failed == 0) "Semua ayat ${surah.namaLatin} siap offline."
-                    else "$done/$total ayat terunduh, $failed gagal.",
+                    when {
+                        abortedOffline -> "Unduhan dihentikan setelah 3 gagal berurutan. Periksa koneksi."
+                        failed == 0 -> "Semua ayat ${surah.namaLatin} siap offline."
+                        else -> "$done/$total ayat terunduh, $failed gagal."
+                    },
                 )
             } finally {
                 batchJobs.remove(key)
@@ -796,136 +774,5 @@ private fun MushafkuApp(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun FloatingPillNavBar(
-    activeTab: AppTab,
-    onSelectTab: (AppTab) -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            tonalElevation = 0.dp,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppTab.entries.forEach { tab ->
-                    val isSelected = activeTab == tab
-                    val contentColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val pillShape = RoundedCornerShape(22.dp)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .clip(pillShape)
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surface,
-                            )
-                            .semantics { selected = isSelected }
-                            .clickable(role = Role.Tab) { onSelectTab(tab) }
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(tab.iconRes),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = contentColor,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun launchApkInstaller(context: Context, apkFile: File, onMessage: (String) -> Unit) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-        onMessage("Izinkan 'Instal aplikasi tidak dikenal' di Setelan, lalu ketuk Unduh & Pasang lagi.")
-        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-            data = Uri.parse("package:${context.packageName}")
-        }
-        runCatching { context.startActivity(settingsIntent) }
-        return
-    }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(installIntent) }
-        .onFailure { onMessage("Tidak dapat membuka installer APK: ${it.message}") }
-}
-
-@SuppressLint("MissingPermission")
-private fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
-    val lm = context.getSystemService(LocationManager::class.java) ?: run {
-        onResult(null)
-        return
-    }
-    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-
-    val bestLastKnown = providers
-        .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-        .minByOrNull { it.accuracy }
-
-    if (providers.isEmpty()) {
-        onResult(bestLastKnown)
-        return
-    }
-
-    val chosen = providers.first()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        runCatching {
-            lm.getCurrentLocation(chosen, CancellationSignal(), ContextCompat.getMainExecutor(context)) { loc ->
-                onResult(loc ?: bestLastKnown)
-            }
-        }.onFailure { onResult(bestLastKnown) }
-    } else {
-        @Suppress("DEPRECATION")
-        runCatching {
-            lm.requestSingleUpdate(
-                chosen,
-                object : LocationListener {
-                    override fun onLocationChanged(location: Location) = onResult(location)
-                    @Deprecated("Deprecated in Java")
-                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-                    override fun onProviderEnabled(provider: String) = Unit
-                    override fun onProviderDisabled(provider: String) = onResult(bestLastKnown)
-                },
-                Looper.getMainLooper(),
-            )
-        }.onFailure { onResult(bestLastKnown) }
     }
 }

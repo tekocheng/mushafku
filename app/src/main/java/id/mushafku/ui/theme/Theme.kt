@@ -1,6 +1,10 @@
 package id.mushafku.ui.theme
 
+import android.graphics.Color as AndroidColor
 import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +16,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +121,15 @@ fun MushafkuTheme(
     }
     val baseExtra = if (dark) DarkExtra else LightExtra
     val extra = if (useMonet) baseExtra.copy(divider = scheme.outlineVariant) else baseExtra
+    SideEffect {
+        val activity = context as? ComponentActivity ?: return@SideEffect
+        val barStyle = if (dark) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+        activity.enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+    }
     CompositionLocalProvider(LocalExtraColors provides extra) {
         MaterialTheme(
             colorScheme = scheme,

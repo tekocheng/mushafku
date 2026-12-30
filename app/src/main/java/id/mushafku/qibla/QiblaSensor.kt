@@ -71,6 +71,7 @@ class QiblaSensor(
     }.getOrDefault(0f)
 
     private var smoothedHeading: Float? = null
+    private var lastEmittedHeading: Float? = null
     private var currentAccuracy = if (rotationSensor != null) CompassAccuracy.MEDIUM else CompassAccuracy.UNAVAILABLE
 
     fun start() {
@@ -94,7 +95,11 @@ class QiblaSensor(
         val trueAzimuth = HeadingMath.normalizeDegrees(magneticAzimuth + declination)
         val next = smoothedHeading?.let { HeadingMath.smoothAngle(it, trueAzimuth) } ?: trueAzimuth
         smoothedHeading = next
-        onUpdate(CompassState(next, currentAccuracy, declination))
+        val prev = lastEmittedHeading
+        if (prev == null || kotlin.math.abs(HeadingMath.shortestAngleDelta(prev, next)) >= 0.5f) {
+            lastEmittedHeading = next
+            onUpdate(CompassState(next, currentAccuracy, declination))
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {

@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import id.mushafku.BuildConfig
 import id.mushafku.R
 import id.mushafku.data.AudioDownloader
@@ -88,6 +91,13 @@ fun SavedSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val extra = LocalExtraColors.current
     var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+    var qariStats by remember { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
+
+    LaunchedEffect(audioRevision, downloader) {
+        qariStats = withContext(Dispatchers.IO) {
+            QariCatalog.all.associate { it.id to downloader.statsForQari(it.id) }
+        }
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -171,8 +181,9 @@ fun SavedSettingsScreen(
         ) {
             Column {
                 QariCatalog.all.forEachIndexed { idx, qari ->
-                    val count = remember(qari.id, audioRevision) { downloader.downloadedCountForQari(qari.id) }
-                    val bytes = remember(qari.id, audioRevision) { downloader.downloadedBytesForQari(qari.id) }
+                    val stats = qariStats[qari.id]
+                    val count = stats?.first ?: 0
+                    val bytes = stats?.second ?: 0L
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

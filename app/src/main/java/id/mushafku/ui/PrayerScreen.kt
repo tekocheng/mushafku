@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.mushafku.R
 import id.mushafku.data.CityPreset
 import id.mushafku.data.SavedLocation
@@ -74,11 +78,23 @@ fun PrayerScreen(
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val extra = LocalExtraColors.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showCityDialog by remember { mutableStateOf(false) }
     var pendingAlarmKey by remember { mutableStateOf<String?>(null) }
     var gpsLoading by remember { mutableStateOf(false) }
+    var canExact by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canExact = PrayerScheduler.canScheduleExact(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -124,7 +140,6 @@ fun PrayerScreen(
     val dateLabel = remember(today) {
         today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID")))
     }
-    val canExact = PrayerScheduler.canScheduleExact(context)
 
     Column(
         modifier = Modifier

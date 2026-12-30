@@ -38,20 +38,12 @@ class AudioDownloader(context: Context) {
         return dir.listFiles()?.count { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L } ?: 0
     }
 
-    fun downloadedBytesForQari(qariId: String): Long {
-        val dir = File(audioRoot, safeQari(qariId))
-        if (!dir.isDirectory) return 0L
-        return dir.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".mp3") }
-            .sumOf { it.length() }
-    }
+    fun statsForQari(qariId: String): Pair<Int, Long> =
+        statsForDir(File(audioRoot, safeQari(qariId)))
 
-    fun downloadedCountForQari(qariId: String): Int {
-        val dir = File(audioRoot, safeQari(qariId))
-        if (!dir.isDirectory) return 0
-        return dir.walkTopDown()
-            .count { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L }
-    }
+    fun downloadedBytesForQari(qariId: String): Long = statsForQari(qariId).second
+
+    fun downloadedCountForQari(qariId: String): Int = statsForQari(qariId).first
 
     fun deleteSurah(qariId: String, surahNumber: Int): Boolean {
         val target = localFile(qariId, surahNumber)
@@ -160,6 +152,19 @@ class AudioDownloader(context: Context) {
         fun ayahFileFor(root: File, qariId: String, surahNumber: Int, ayatNumber: Int): File {
             val name = String.format(Locale.ROOT, "%03d%03d.mp3", surahNumber, ayatNumber)
             return File(ayahDirFor(root, qariId, surahNumber), name)
+        }
+
+        fun statsForDir(dir: File): Pair<Int, Long> {
+            if (!dir.isDirectory) return 0 to 0L
+            var count = 0
+            var bytes = 0L
+            dir.walkTopDown().forEach { f ->
+                if (f.isFile && f.name.endsWith(".mp3") && f.length() > 0L) {
+                    count++
+                    bytes += f.length()
+                }
+            }
+            return count to bytes
         }
 
         /**

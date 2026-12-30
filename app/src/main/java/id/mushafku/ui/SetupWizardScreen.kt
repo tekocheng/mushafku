@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -806,38 +804,13 @@ fun AudioTestSection(
     }
 
     if (showQariDialog) {
-        AlertDialog(
-            onDismissRequest = { showQariDialog = false },
-            title = { Text("Pilih Qari") },
-            text = {
-                Column {
-                    QariCatalog.all.forEach { qari ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectQari(qari.id)
-                                    showQariDialog = false
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = qari.id == selectedQariId,
-                                onClick = {
-                                    onSelectQari(qari.id)
-                                    showQariDialog = false
-                                },
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(qari.name, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
+        QariPickerDialog(
+            selectedQariId = selectedQariId,
+            onSelectQari = { id ->
+                onSelectQari(id)
+                showQariDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { showQariDialog = false }) { Text("Tutup") }
-            },
+            onDismiss = { showQariDialog = false },
         )
     }
 }
