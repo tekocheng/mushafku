@@ -264,6 +264,7 @@ private fun MushafkuApp(
     val latestSurahIndex by rememberUpdatedState(surahIndex)
     val latestQariId by rememberUpdatedState(selectedQariId)
     val latestPlaybackMode by rememberUpdatedState(audioPlaybackMode)
+    val latestOpenSurahNum by rememberUpdatedState(openSurahNum)
     val latestAutoNextRef = remember { mutableStateOf<((String?) -> Unit)?>(null) }
 
     LaunchedEffect(controller, audioPlaybackMode) {
@@ -446,6 +447,7 @@ private fun MushafkuApp(
 
     SideEffect {
         latestAutoNextRef.value = { endedMediaId ->
+            val endedSurah = endedMediaId?.split(":")?.getOrNull(1)?.toIntOrNull()
             val counts = latestSurahIndex.associate { it.nomor to it.jumlahAyat }
             val next = nextPlaybackTarget(endedMediaId, counts)
             if (next != null) {
@@ -453,6 +455,10 @@ private fun MushafkuApp(
                 if (nextSurah != null) {
                     val qari = latestQariId
                     val nextAyat = next.second
+                    if (endedSurah != null && latestOpenSurahNum == endedSurah && next.first != endedSurah) {
+                        openSurahNum = next.first
+                        openSurahAyat = nextAyat ?: 0
+                    }
                     if (nextAyat != null) {
                         playOrToggleAyah(nextSurah, nextAyat, qari)
                     } else {
@@ -850,6 +856,7 @@ private fun MushafkuApp(
                             keepScreenOn = keepScreenOnReading,
                             fullReadMode = fullReadMode,
                             audioPlaybackMode = audioPlaybackMode,
+                            lastRead = lastRead,
                             bookmarks = bookmarks,
                             playback = playback,
                             downloadProgress = downloadProgress["$selectedQariId:$surahNum"],

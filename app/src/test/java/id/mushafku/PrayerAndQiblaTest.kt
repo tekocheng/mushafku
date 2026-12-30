@@ -14,6 +14,7 @@ import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.qibla.HeadingMath
 import id.mushafku.ui.formatAyatShareText
 import id.mushafku.ui.nextPlaybackTarget
+import id.mushafku.ui.playingAyatForSurah
 import id.mushafku.ui.toArabicDigits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -205,5 +206,10 @@ class PrayerAndQiblaTest {
         assertEquals(2 to null, nextPlaybackTarget("05:1", counts))
         assertNull(nextPlaybackTarget("05:114", counts))
         assertNull(nextPlaybackTarget("invalid", counts))
+
+        assertEquals(3, playingAyatForSurah("05:1:3", "05", 1))
+        assertNull(playingAyatForSurah("05:1", "05", 1))
+        assertNull(playingAyatForSurah("01:1:3", "05", 1))
+        assertNull(playingAyatForSurah("05:2:3", "05", 1))
     }
 }

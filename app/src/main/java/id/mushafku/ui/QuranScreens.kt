@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,12 +62,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -76,6 +80,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -98,6 +103,8 @@ import id.mushafku.ui.theme.AmiriFontFamily
 import id.mushafku.ui.theme.LocalExtraColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -500,6 +507,7 @@ fun SurahReaderScreen(
     keepScreenOn: Boolean,
     fullReadMode: Boolean,
     audioPlaybackMode: AudioPlaybackMode,
+    lastRead: Pair<Int, Int>?,
     bookmarks: List<BookmarkEntry>,
     playback: PlaybackState,
     downloadProgress: Float?,
@@ -567,12 +575,19 @@ fun SurahReaderScreen(
         runCatching {
             detail = repo.getSurah(surahNumber)
             tafsir = repo.getTafsir(surahNumber)
-            val jumpAyat = initialAyat ?: 1
-            onMarkLastRead(surahNumber, jumpAyat)
+            val target = initialAyat ?: if (lastRead?.first != surahNumber) 1 else null
+            if (target != null) onMarkLastRead(surahNumber, target)
         }.onFailure {
             loadError = "Gagal memuat surat: ${it.message}"
         }
     }
+
+    val currentMediaId = "$selectedQariId:$surahNumber"
+    val isThisPlaying = playback.mediaId == currentMediaId && playback.isPlaying
+    val playingAyat = playingAyatForSurah(playback.mediaId, selectedQariId, surahNumber)
+    val isPlayingAyahHere = playingAyat != null && playback.isPlaying
+    val lastReadAyat = lastRead?.takeIf { it.first == surahNumber }?.second
+    val activeAyat = playingAyat ?: lastReadAyat ?: 1
 
     LaunchedEffect(detail, initialAyat, fullReadMode) {
         val loaded = detail ?: return@LaunchedEffect
@@ -587,8 +602,42 @@ fun SurahReaderScreen(
         }
     }
 
-    val currentMediaId = "$selectedQariId:$surahNumber"
-    val isThisPlaying = playback.mediaId == currentMediaId && playback.isPlaying
+    LaunchedEffect(playingAyat, detail, fullReadMode) {
+        val loaded = detail ?: return@LaunchedEffect
+        val target = playingAyat ?: return@LaunchedEffect
+        val idx = loaded.ayat.indexOfFirst { it.nomorAyat == target }
+        if (idx < 0) return@LaunchedEffect
+        onMarkLastRead(surahNumber, target)
+        if (fullReadMode) {
+            mushafListState.animateScrollToItem(1 + idx / MUSHAF_CHUNK_SIZE)
+        } else {
+            listState.animateScrollToItem(idx)
+        }
+    }
+
+    LaunchedEffect(listState, mushafListState, detail, fullReadMode, playingAyat) {
+        val loaded = detail ?: return@LaunchedEffect
+        if (playingAyat != null) return@LaunchedEffect
+        snapshotFlow {
+            val isScrolling = if (fullReadMode) mushafListState.isScrollInProgress else listState.isScrollInProgress
+            if (isScrolling) {
+                null
+            } else if (fullReadMode) {
+                val chunkIdx = (mushafListState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+                loaded.ayat.getOrNull(chunkIdx * MUSHAF_CHUNK_SIZE)?.nomorAyat
+            } else {
+                loaded.ayat.getOrNull(listState.firstVisibleItemIndex)?.nomorAyat
+            }
+        }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { visibleAyat ->
+                if (visibleAyat != null) {
+                    delay(450L)
+                    onMarkLastRead(surahNumber, visibleAyat)
+                }
+            }
+    }
     var isDownloaded by remember(surahNumber, selectedQariId) { mutableStateOf(false) }
     var offlineAyahs by remember(surahNumber, selectedQariId) { mutableStateOf<Set<Int>>(emptySet()) }
     LaunchedEffect(surahNumber, selectedQariId, audioRevision) {
@@ -774,96 +823,132 @@ fun SurahReaderScreen(
                 fullReadMode -> {
                     val chunks = remember(loaded.ayat) { loaded.ayat.chunked(MUSHAF_CHUNK_SIZE) }
                     val markerColor = MaterialTheme.colorScheme.primary
-                    LazyColumn(
-                        state = mushafListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { showFullControls = !showFullControls },
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
-                    ) {
-                        item(key = "mushaf-header") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
+                    val activeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
+                    val rukuColor = MaterialTheme.colorScheme.primary
+                    val rukuSize = (fontSize.arabSp * 0.6f).sp
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = mushafListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { showFullControls = !showFullControls },
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp),
+                        ) {
+                            item(key = "mushaf-header") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text(
+                                            text = loaded.nama,
+                                            fontFamily = AmiriFontFamily,
+                                            fontSize = (fontSize.arabSp + 8).sp,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                    }
+                                    Text(
+                                        "${loaded.namaLatin} · ${loaded.tempatTurun} · ${loaded.jumlahAyat} ayat",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (loaded.nomor != 1 && loaded.nomor != 9) {
+                                        Spacer(Modifier.height(8.dp))
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                            Text(
+                                                text = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ",
+                                                fontFamily = AmiriFontFamily,
+                                                fontSize = fontSize.arabSp.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    HorizontalDivider(color = extra.divider)
+                                }
+                            }
+                            items(chunks.size, key = { "chunk-$it" }) { chunkIdx ->
+                                val chunk = chunks[chunkIdx]
+                                val paragraph = remember(chunk, markerColor, activeBg, activeFg, playingAyat, lastReadAyat, rukuSize) {
+                                    buildAnnotatedString {
+                                        chunk.forEachIndexed { idx, ayat ->
+                                            val isPlayingAyat = playingAyat == ayat.nomorAyat
+                                            val isMarked = playingAyat == null && lastReadAyat == ayat.nomorAyat
+                                            val start = length
+                                            appendArabicWithRuku(
+                                                builder = this,
+                                                raw = ayat.teksArab.trim(),
+                                                rukuColor = if (isPlayingAyat) activeFg else rukuColor,
+                                                rukuSize = rukuSize,
+                                            )
+                                            append("\u00A0")
+                                            withStyle(
+                                                SpanStyle(
+                                                    color = when {
+                                                        isPlayingAyat -> activeFg
+                                                        isMarked -> markerColor
+                                                        else -> markerColor
+                                                    },
+                                                    fontWeight = if (isMarked || isPlayingAyat) FontWeight.Bold else FontWeight.Normal,
+                                                ),
+                                            ) {
+                                                append("\u06DD")
+                                                append(toArabicDigits(ayat.nomorAyat))
+                                            }
+                                            if (isPlayingAyat) {
+                                                addStyle(SpanStyle(color = activeFg, background = activeBg), start, length)
+                                            } else if (isMarked) {
+                                                addStyle(SpanStyle(background = activeBg.copy(alpha = 0.25f)), start, length)
+                                            }
+                                            if (idx < chunk.lastIndex) append("  ")
+                                        }
+                                    }
+                                }
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                     Text(
-                                        text = loaded.nama,
+                                        text = paragraph,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
                                         fontFamily = AmiriFontFamily,
-                                        fontSize = (fontSize.arabSp + 8).sp,
+                                        fontSize = fontSize.arabSp.sp,
+                                        lineHeight = (fontSize.arabLineHeightSp + 8).sp,
+                                        textAlign = TextAlign.Right,
                                         color = MaterialTheme.colorScheme.onBackground,
                                     )
                                 }
-                                Text(
-                                    "${loaded.namaLatin} · ${loaded.tempatTurun} · ${loaded.jumlahAyat} ayat",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (loaded.nomor != 1 && loaded.nomor != 9) {
-                                    Spacer(Modifier.height(8.dp))
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text(
-                                            text = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ",
-                                            fontFamily = AmiriFontFamily,
-                                            fontSize = fontSize.arabSp.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                HorizontalDivider(color = extra.divider)
+                            }
+                            item(key = "mushaf-bottom-pad") {
+                                Spacer(Modifier.height(72.dp))
                             }
                         }
-                        items(chunks.size, key = { "chunk-$it" }) { chunkIdx ->
-                            val chunk = chunks[chunkIdx]
-                            val paragraph = remember(chunk, markerColor) {
-                                buildAnnotatedString {
-                                    chunk.forEachIndexed { idx, ayat ->
-                                        append(ayat.teksArab.trim())
-                                        append("\u00A0")
-                                        withStyle(SpanStyle(color = markerColor)) {
-                                            append("\u06DD")
-                                            append(toArabicDigits(ayat.nomorAyat))
-                                        }
-                                        if (idx < chunk.lastIndex) append("  ")
-                                    }
-                                }
-                            }
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                Text(
-                                    text = paragraph,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
-                                    fontFamily = AmiriFontFamily,
-                                    fontSize = fontSize.arabSp.sp,
-                                    lineHeight = (fontSize.arabLineHeightSp + 8).sp,
-                                    textAlign = TextAlign.Right,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                )
-                            }
-                        }
-                        item(key = "mushaf-bottom-pad") {
-                            Spacer(Modifier.height(72.dp))
-                        }
+                        LinearProgressIndicator(
+                            progress = { (activeAyat.toFloat() / loaded.jumlahAyat.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.Transparent,
+                        )
                     }
                 }
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                 ) {
                     items(loaded.ayat, key = { it.nomorAyat }) { ayat ->
                         val bookmarked = bookmarks.any { it.surah == surahNumber && it.ayat == ayat.nomorAyat }
                         val ayahKey = "$selectedQariId:$surahNumber:${ayat.nomorAyat}"
                         val ayahOffline = ayat.nomorAyat in offlineAyahs
-                        val ayahPlaying = playback.mediaId == ayahKey && playback.isPlaying
+                        val isPlayingThis = playback.mediaId == ayahKey && playback.isPlaying
+                        val isCurrentAudio = playingAyat == ayat.nomorAyat
+                        val isLastRead = playingAyat == null && lastReadAyat == ayat.nomorAyat
                         AyatRow(
                             surahName = loaded.namaLatin,
                             surahNumber = surahNumber,
@@ -873,7 +958,9 @@ fun SurahReaderScreen(
                             showTranslation = showTranslation,
                             bookmarked = bookmarked,
                             ayahOffline = ayahOffline,
-                            ayahPlaying = ayahPlaying,
+                            ayahPlaying = isPlayingThis,
+                            isActiveAudio = isCurrentAudio,
+                            isLastRead = isLastRead,
                             ayahProgress = ayahDownloadProgress[ayahKey],
                             onPlayAyah = { localSummary?.let { onPlayAyahToggle(it, ayat.nomorAyat) } },
                             onDownloadAyah = { localSummary?.let { onDownloadAyah(it, ayat.nomorAyat) } },
@@ -890,7 +977,7 @@ fun SurahReaderScreen(
                                         surah = surahNumber,
                                         surahName = loaded.namaLatin,
                                         ayat = ayat.nomorAyat,
-                                        previewArab = ayat.teksArab.take(70),
+                                        previewArab = ayat.teksArab.replace("\u08D6", "ع").take(70),
                                         savedAtMillis = System.currentTimeMillis(),
                                     ),
                                 )
@@ -923,19 +1010,40 @@ fun SurahReaderScreen(
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         TextButton(onClick = onToggleFullReadMode) {
                             Text("Keluar Full")
                         }
                         if (localSummary != null) {
                             TextButton(onClick = { showJumpDialog = true }) {
-                                Text("Ayat")
+                                Text(
+                                    if (playingAyat != null) {
+                                        "Ayat $playingAyat/${localSummary.jumlahAyat}"
+                                    } else {
+                                        "Ayat $activeAyat/${localSummary.jumlahAyat}"
+                                    },
+                                )
                             }
-                            IconButton(onClick = { onPlayToggle(localSummary) }) {
+                            IconButton(
+                                onClick = {
+                                    when {
+                                        isThisPlaying -> onPlayToggle(localSummary)
+                                        playingAyat != null -> onPlayAyahToggle(localSummary, playingAyat)
+                                        else -> {
+                                            onPlayAyahToggle(localSummary, activeAyat)
+                                            if (audioPlaybackMode != AudioPlaybackMode.AUTO_NEXT) {
+                                                onMessage("Ubah mode putar ke Lanjut untuk auto-scroll.")
+                                            }
+                                        }
+                                    }
+                                },
+                            ) {
                                 Icon(
-                                    painter = painterResource(if (isThisPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                                    contentDescription = if (isThisPlaying) "Jeda murottal" else "Putar murottal",
+                                    painter = painterResource(
+                                        if (isThisPlaying || isPlayingAyahHere) R.drawable.ic_pause else R.drawable.ic_play,
+                                    ),
+                                    contentDescription = if (isThisPlaying || isPlayingAyahHere) "Jeda murottal" else "Putar dari ayat $activeAyat",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -1131,6 +1239,8 @@ private fun AyatRow(
     bookmarked: Boolean,
     ayahOffline: Boolean,
     ayahPlaying: Boolean,
+    isActiveAudio: Boolean,
+    isLastRead: Boolean,
     ayahProgress: Float?,
     onPlayAyah: () -> Unit,
     onDownloadAyah: () -> Unit,
@@ -1139,9 +1249,25 @@ private fun AyatRow(
     onShareAyah: () -> Unit,
     onToggleBookmark: () -> Unit,
 ) {
+    val rowBg = if (isActiveAudio) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    } else {
+        Color.Transparent
+    }
+    val badgeBg = when {
+        isActiveAudio -> MaterialTheme.colorScheme.primary
+        isLastRead -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val badgeFg = when {
+        isActiveAudio -> MaterialTheme.colorScheme.onPrimary
+        isLastRead -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(rowBg)
             .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
         Row(
@@ -1151,13 +1277,13 @@ private fun AyatRow(
         ) {
             Surface(
                 shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = badgeBg,
             ) {
                 Text(
                     text = "$surahNumber:${ayat.nomorAyat}",
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = badgeFg,
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1227,10 +1353,29 @@ private fun AyatRow(
                 }
             }
         }
+        if (isActiveAudio || isLastRead) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = when {
+                    isActiveAudio && ayahPlaying -> "Sedang diputar"
+                    isActiveAudio -> "Audio aktif"
+                    else -> "Terakhir dibaca"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isActiveAudio) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(14.dp))
+        val rukuColor = MaterialTheme.colorScheme.primary
+        val rukuSize = (fontSize.arabSp * 0.6f).sp
+        val arabText = remember(ayat.teksArab, rukuColor, rukuSize) {
+            buildAnnotatedString {
+                appendArabicWithRuku(this, ayat.teksArab, rukuColor, rukuSize)
+            }
+        }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Text(
-                text = ayat.teksArab,
+                text = arabText,
                 modifier = Modifier.fillMaxWidth(),
                 fontFamily = AmiriFontFamily,
                 fontSize = fontSize.arabSp.sp,
@@ -1329,6 +1474,35 @@ internal fun toArabicDigits(value: Int): String =
     value.toString().map { ch ->
         if (ch in '0'..'9') ('\u0660' + (ch - '0')) else ch
     }.joinToString("")
+
+internal fun playingAyatForSurah(mediaId: String?, qariId: String, surahNumber: Int): Int? {
+    val parts = mediaId?.split(":") ?: return null
+    if (parts.size != 3) return null
+    if (parts[0] != qariId || parts[1].toIntOrNull() != surahNumber) return null
+    return parts[2].toIntOrNull()
+}
+
+// Render Kemenag ruku' marker U+08D6 as small 'ع' because bundled Amiri omits glyph U+08D6.
+private fun appendArabicWithRuku(
+    builder: AnnotatedString.Builder,
+    raw: String,
+    rukuColor: Color,
+    rukuSize: TextUnit,
+) {
+    if ('\u08D6' !in raw) {
+        builder.append(raw)
+        return
+    }
+    val segments = raw.split('\u08D6')
+    segments.forEachIndexed { idx, segment ->
+        builder.append(segment)
+        if (idx < segments.lastIndex) {
+            builder.withStyle(SpanStyle(color = rukuColor, fontSize = rukuSize)) {
+                append('ع')
+            }
+        }
+    }
+}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

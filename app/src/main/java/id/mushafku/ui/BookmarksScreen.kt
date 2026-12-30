@@ -101,7 +101,7 @@ fun BookmarksScreen(
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
                                 Text(
-                                    bm.previewArab,
+                                    bm.previewArab.replace("\u08D6", "ع"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
