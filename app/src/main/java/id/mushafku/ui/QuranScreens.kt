@@ -141,7 +141,9 @@ fun SurahListScreen(
     LaunchedEffect(surahs, selectedQariId, audioRevision) {
         if (surahs.isEmpty()) return@LaunchedEffect
         offlineSurahs = withContext(Dispatchers.IO) {
-            surahs.filterTo(HashSet()) { downloader.isDownloaded(selectedQariId, it.nomor) }
+            surahs.mapNotNullTo(HashSet()) { s ->
+                s.nomor.takeIf { downloader.isDownloaded(selectedQariId, it) }
+            }
         }
     }
 
