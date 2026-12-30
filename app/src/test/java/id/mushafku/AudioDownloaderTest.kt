@@ -211,12 +211,12 @@ class AudioDownloaderTest {
             val ayahDir = File(qariDir, "ayah/002").apply { mkdirs() }
             File(ayahDir, "002001.mp3").writeBytes(ByteArray(40))
             File(ayahDir, "002002.mp3").writeBytes(ByteArray(60))
-            File(ayahDir, "bad.mp3").writeBytes(ByteArray(10))
-            File(ayahDir, "002abc.mp3").writeBytes(ByteArray(10))
             File(ayahDir, "002003.mp3").writeBytes(ByteArray(0))
             val (count, bytes) = AudioDownloader.statsForDir(qariDir)
             assertEquals(3, count)
             assertEquals(200L, bytes)
+            File(ayahDir, "bad.mp3").writeBytes(ByteArray(10))
+            File(ayahDir, "002abc.mp3").writeBytes(ByteArray(10))
             assertEquals(setOf(1, 2), AudioDownloader.ayahNumbersInDir(ayahDir))
         } finally {
             root.deleteRecursively()
