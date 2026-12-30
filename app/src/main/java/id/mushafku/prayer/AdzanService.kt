@@ -172,7 +172,7 @@ class AdzanService : Service() {
 
     private fun buildNotification(slot: PrayerSlot, isTest: Boolean) =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_nav_prayer)
+            .setSmallIcon(R.drawable.ic_mosque_dome)
             .setContentTitle(if (isTest) "Uji Adzan ${slot.label}" else "Waktu ${slot.label}")
             .setContentText(
                 if (isTest) "Ketuk Hentikan untuk mengakhiri uji suara." else "Adzan sedang berkumandang.",
@@ -359,7 +359,7 @@ class AdzanService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notif = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.drawable.ic_nav_prayer)
+                .setSmallIcon(R.drawable.ic_mosque_dome)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
