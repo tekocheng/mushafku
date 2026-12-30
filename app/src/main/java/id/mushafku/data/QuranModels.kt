@@ -1,0 +1,74 @@
+package id.mushafku.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class SurahSummary(
+    val nomor: Int,
+    val nama: String,
+    val namaLatin: String,
+    val jumlahAyat: Int,
+    val tempatTurun: String,
+    val arti: String,
+    val audioFull: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class SurahDetail(
+    val nomor: Int,
+    val nama: String,
+    val namaLatin: String,
+    val jumlahAyat: Int,
+    val tempatTurun: String,
+    val arti: String,
+    val deskripsi: String,
+    val audioFull: Map<String, String> = emptyMap(),
+    val ayat: List<AyatItem>,
+)
+
+@Serializable
+data class AyatItem(
+    val nomorAyat: Int,
+    val teksArab: String,
+    val teksLatin: String,
+    val teksIndonesia: String,
+)
+
+@Serializable
+data class SurahTafsir(
+    val nomor: Int,
+    val tafsir: List<TafsirEntry>,
+)
+
+@Serializable
+data class TafsirEntry(
+    val ayat: Int,
+    val teks: String,
+)
+
+@Serializable
+data class CityPreset(
+    val name: String,
+    val province: String,
+    val lat: Double,
+    val lon: Double,
+    val tz: String,
+)
+
+@Serializable
+data class SavedLocation(
+    val label: String,
+    val lat: Double,
+    val lon: Double,
+    val tz: String,
+    val isGps: Boolean = false,
+)
+
+@Serializable
+data class BookmarkEntry(
+    val surah: Int,
+    val surahName: String,
+    val ayat: Int,
+    val previewArab: String,
+    val savedAtMillis: Long,
+)

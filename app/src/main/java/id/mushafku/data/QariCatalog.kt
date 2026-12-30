@@ -1,0 +1,24 @@
+package id.mushafku.data
+
+data class QariInfo(
+    val id: String,
+    val name: String,
+)
+
+/**
+ * Verified mapping from EQuran.id API v2 (https://equran.id/api/v2/surat/1).
+ */
+object QariCatalog {
+    val all: List<QariInfo> = listOf(
+        QariInfo("01", "Abdullah Al-Juhany"),
+        QariInfo("02", "Abdul Muhsin Al-Qasim"),
+        QariInfo("03", "Abdurrahman as-Sudais"),
+        QariInfo("04", "Ibrahim Al-Dossari"),
+        QariInfo("05", "Misyari Rasyid Al-Afasi"),
+        QariInfo("06", "Yasser Al-Dosari"),
+    )
+
+    const val DEFAULT_ID = "05"
+
+    fun byId(id: String): QariInfo = all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT_ID }
+}

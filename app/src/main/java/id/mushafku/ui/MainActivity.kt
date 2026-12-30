@@ -1,0 +1,472 @@
+package id.mushafku.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import id.mushafku.R
+import id.mushafku.audio.QuranPlaybackService
+import id.mushafku.data.AudioDownloader
+import id.mushafku.data.BookmarkEntry
+import id.mushafku.data.CityPreset
+import id.mushafku.data.QariCatalog
+import id.mushafku.data.QuranRepository
+import id.mushafku.data.SavedLocation
+import id.mushafku.data.SurahSummary
+import id.mushafku.data.ThemeMode
+import id.mushafku.data.UserStore
+import id.mushafku.prayer.AdzanService
+import id.mushafku.prayer.PrayerScheduler
+import id.mushafku.ui.theme.MushafkuTheme
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+import java.util.Locale
+
+private enum class AppTab(val label: String, val iconRes: Int) {
+    QURAN("Qur'an", R.drawable.ic_nav_quran),
+    PRAYER("Sholat", R.drawable.ic_nav_prayer),
+    QIBLA("Kiblat", R.drawable.ic_nav_qibla),
+    SAVED("Tersimpan", R.drawable.ic_bookmark),
+}
+
+data class PlaybackState(
+    val mediaId: String? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        AdzanService.ensureChannel(this)
+        setContent {
+            val context = LocalContext.current
+            val store = remember { UserStore(context) }
+            val repo = remember { QuranRepository(context) }
+            val downloader = remember { AudioDownloader(context) }
+
+            var themeMode by remember { mutableStateOf(store.themeMode) }
+
+            MushafkuTheme(mode = themeMode) {
+                MushafkuApp(
+                    store = store,
+                    repo = repo,
+                    downloader = downloader,
+                    themeMode = themeMode,
+                    onThemeChange = {
+                        themeMode = it
+                        store.themeMode = it
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MushafkuApp(
+    store: UserStore,
+    repo: QuranRepository,
+    downloader: AudioDownloader,
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var activeTab by remember { mutableStateOf(AppTab.QURAN) }
+    var openSurah by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
+    var surahIndex by remember { mutableStateOf<List<SurahSummary>>(emptyList()) }
+    var cities by remember { mutableStateOf<List<CityPreset>>(emptyList()) }
+    var indexError by remember { mutableStateOf<String?>(null) }
+
+    var selectedQariId by remember { mutableStateOf(store.selectedQariId) }
+    var bookmarks by remember { mutableStateOf(store.getBookmarks()) }
+    var lastRead by remember { mutableStateOf(store.lastRead) }
+    var savedLocation by remember { mutableStateOf(store.savedLocation) }
+    var enabledAlarms by remember { mutableStateOf(store.enabledAlarms) }
+    var audioRevision by remember { mutableIntStateOf(0) }
+    val downloadProgress = remember { mutableStateMapOf<String, Float>() }
+
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var playback by remember { mutableStateOf(PlaybackState()) }
+
+    DisposableEffect(context) {
+        val token = SessionToken(context, ComponentName(context, QuranPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        var attachedListener: Player.Listener? = null
+        future.addListener(
+            {
+                runCatching { future.get() }.onSuccess { mc ->
+                    val listener = object : Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            playback = playback.copy(isPlaying = isPlaying)
+                        }
+
+                        override fun onPlaybackStateChanged(state: Int) {
+                            playback = playback.copy(
+                                isBuffering = state == Player.STATE_BUFFERING,
+                                mediaId = mc.currentMediaItem?.mediaId,
+                            )
+                        }
+
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            playback = playback.copy(mediaId = mediaItem?.mediaId)
+                        }
+                    }
+                    mc.addListener(listener)
+                    attachedListener = listener
+                    controller = mc
+                    playback = PlaybackState(
+                        mediaId = mc.currentMediaItem?.mediaId,
+                        isPlaying = mc.isPlaying,
+                        isBuffering = mc.playbackState == Player.STATE_BUFFERING,
+                    )
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+        onDispose {
+            controller?.let { mc -> attachedListener?.let(mc::removeListener) }
+            MediaController.releaseFuture(future)
+            controller = null
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            surahIndex = repo.getIndex()
+            cities = repo.getCities()
+        }.onFailure {
+            indexError = "Gagal memuat data Al-Qur'an lokal: ${it.message}"
+        }
+    }
+
+    fun showMessage(msg: String) {
+        scope.launch { snackbar.showSnackbar(msg) }
+    }
+
+    fun playOrToggle(surah: SurahSummary, qariId: String) {
+        val mc = controller ?: run {
+            showMessage("Pemutar audio belum siap, coba lagi sebentar.")
+            return
+        }
+        val mediaId = "$qariId:${surah.nomor}"
+        if (mc.currentMediaItem?.mediaId == mediaId) {
+            if (mc.isPlaying) mc.pause() else mc.play()
+            return
+        }
+        val localFile = downloader.localFile(qariId, surah.nomor)
+        val uri = if (localFile.isFile && localFile.length() > 0L) {
+            localFile.toURI().toString()
+        } else {
+            surah.audioFull[qariId] ?: run {
+                showMessage("Audio qari tidak tersedia untuk surat ini.")
+                return
+            }
+        }
+        val item = MediaItem.Builder()
+            .setMediaId(mediaId)
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(surah.namaLatin)
+                    .setArtist(QariCatalog.byId(qariId).name)
+                    .build(),
+            )
+            .build()
+        mc.setMediaItem(item)
+        mc.prepare()
+        mc.play()
+    }
+
+    fun downloadSurah(surah: SurahSummary, qariId: String) {
+        val key = "$qariId:${surah.nomor}"
+        if (downloadProgress.containsKey(key)) return
+        val url = surah.audioFull[qariId] ?: run {
+            showMessage("Tautan unduhan tidak ditemukan.")
+            return
+        }
+        downloadProgress[key] = 0f
+        scope.launch {
+            val result = downloader.download(qariId, surah.nomor, url) { p ->
+                scope.launch {
+                    if (downloadProgress.containsKey(key)) downloadProgress[key] = p
+                }
+            }
+            downloadProgress.remove(key)
+            result.onSuccess {
+                audioRevision++
+                showMessage("${surah.namaLatin} siap diputar offline.")
+            }.onFailure { err ->
+                showMessage("Unduhan gagal: ${err.message ?: "kesalahan jaringan"}")
+            }
+        }
+    }
+
+    fun updateLocation(newLoc: SavedLocation) {
+        savedLocation = newLoc
+        store.savedLocation = newLoc
+        if (enabledAlarms.isNotEmpty()) {
+            PrayerScheduler.rescheduleAll(context)
+        }
+    }
+
+    fun fetchGpsLocation(onDone: (Boolean) -> Unit) {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            onDone(false)
+            return
+        }
+        resolveSingleLocation(context) { loc ->
+            if (loc != null) {
+                val label = String.format(Locale.ROOT, "GPS (%.3f, %.3f)", loc.latitude, loc.longitude)
+                updateLocation(
+                    SavedLocation(
+                        label = label,
+                        lat = loc.latitude,
+                        lon = loc.longitude,
+                        tz = ZoneId.systemDefault().id,
+                        isGps = true,
+                    ),
+                )
+                showMessage("Lokasi diperbarui dari GPS.")
+                onDone(true)
+            } else {
+                showMessage("Lokasi GPS tidak tersedia. Pilih kota manual.")
+                onDone(false)
+            }
+        }
+    }
+
+    val currentSurahTarget = openSurah
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (currentSurahTarget == null) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                ) {
+                    AppTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = activeTab == tab,
+                            onClick = { activeTab = tab },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(tab.iconRes),
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            if (currentSurahTarget != null) {
+                val summary = surahIndex.firstOrNull { it.nomor == currentSurahTarget.first }
+                SurahReaderScreen(
+                    surahNumber = currentSurahTarget.first,
+                    initialAyat = currentSurahTarget.second,
+                    summary = summary,
+                    repo = repo,
+                    downloader = downloader,
+                    audioRevision = audioRevision,
+                    selectedQariId = selectedQariId,
+                    bookmarks = bookmarks,
+                    playback = playback,
+                    downloadProgress = downloadProgress["$selectedQariId:${currentSurahTarget.first}"],
+                    onBack = { openSurah = null },
+                    onSelectQari = { id ->
+                        selectedQariId = id
+                        store.selectedQariId = id
+                    },
+                    onPlayToggle = { s -> playOrToggle(s, selectedQariId) },
+                    onDownload = { s -> downloadSurah(s, selectedQariId) },
+                    onDeleteAudio = { s ->
+                        if (playback.mediaId == "$selectedQariId:${s.nomor}") controller?.stop()
+                        downloader.deleteSurah(selectedQariId, s.nomor)
+                        audioRevision++
+                        showMessage("Audio ${s.namaLatin} dihapus.")
+                    },
+                    onToggleBookmark = { entry ->
+                        val existed = bookmarks.any { it.surah == entry.surah && it.ayat == entry.ayat }
+                        bookmarks = store.toggleBookmark(entry)
+                        showMessage(if (existed) "Bookmark dihapus." else "Ayat disimpan ke bookmark.")
+                    },
+                    onMarkLastRead = { surah, ayat ->
+                        lastRead = surah to ayat
+                        store.lastRead = surah to ayat
+                    },
+                )
+            } else {
+                when (activeTab) {
+                    AppTab.QURAN -> SurahListScreen(
+                        surahs = surahIndex,
+                        error = indexError,
+                        lastRead = lastRead,
+                        downloader = downloader,
+                        selectedQariId = selectedQariId,
+                        audioRevision = audioRevision,
+                        onOpenSurah = { num, ayat -> openSurah = num to ayat },
+                    )
+
+                    AppTab.PRAYER -> PrayerScreen(
+                        location = savedLocation,
+                        cities = cities,
+                        enabledAlarms = enabledAlarms,
+                        onSelectCity = { city ->
+                            updateLocation(
+                                SavedLocation(
+                                    label = "${city.name}, ${city.province}",
+                                    lat = city.lat,
+                                    lon = city.lon,
+                                    tz = city.tz,
+                                    isGps = false,
+                                ),
+                            )
+                        },
+                        onRequestGps = { onDone -> fetchGpsLocation(onDone) },
+                        onToggleAlarm = { slotKey, enabled ->
+                            val updated = if (enabled) enabledAlarms + slotKey else enabledAlarms - slotKey
+                            enabledAlarms = updated
+                            store.enabledAlarms = updated
+                            PrayerScheduler.rescheduleAll(context)
+                        },
+                        onMessage = ::showMessage,
+                    )
+
+                    AppTab.QIBLA -> QiblaScreen(
+                        location = savedLocation,
+                    )
+
+                    AppTab.SAVED -> SavedSettingsScreen(
+                        bookmarks = bookmarks,
+                        downloader = downloader,
+                        selectedQariId = selectedQariId,
+                        audioRevision = audioRevision,
+                        themeMode = themeMode,
+                        onOpenBookmark = { bm ->
+                            activeTab = AppTab.QURAN
+                            openSurah = bm.surah to bm.ayat
+                        },
+                        onRemoveBookmark = { bm ->
+                            bookmarks = store.removeBookmark(bm.surah, bm.ayat)
+                        },
+                        onDeleteQariAudio = { qariId ->
+                            if (playback.mediaId?.startsWith("$qariId:") == true) controller?.stop()
+                            downloader.deleteQari(qariId)
+                            audioRevision++
+                            showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
+                        },
+                        onThemeChange = onThemeChange,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
+    val lm = context.getSystemService(LocationManager::class.java) ?: run {
+        onResult(null)
+        return
+    }
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+
+    val bestLastKnown = providers
+        .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+        .minByOrNull { it.accuracy }
+
+    if (providers.isEmpty()) {
+        onResult(bestLastKnown)
+        return
+    }
+
+    val chosen = providers.first()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching {
+            lm.getCurrentLocation(chosen, CancellationSignal(), ContextCompat.getMainExecutor(context)) { loc ->
+                onResult(loc ?: bestLastKnown)
+            }
+        }.onFailure { onResult(bestLastKnown) }
+    } else {
+        @Suppress("DEPRECATION")
+        runCatching {
+            lm.requestSingleUpdate(
+                chosen,
+                object : LocationListener {
+                    override fun onLocationChanged(location: Location) = onResult(location)
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                    override fun onProviderEnabled(provider: String) = Unit
+                    override fun onProviderDisabled(provider: String) = onResult(bestLastKnown)
+                },
+                Looper.getMainLooper(),
+            )
+        }.onFailure { onResult(bestLastKnown) }
+    }
+}

@@ -1,0 +1,79 @@
+package id.mushafku
+
+import id.mushafku.data.SavedLocation
+import id.mushafku.prayer.PrayerCalculator
+import id.mushafku.prayer.PrayerSlot
+import id.mushafku.qibla.HeadingMath
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlin.math.abs
+
+class PrayerAndQiblaTest {
+    private val date = LocalDate.of(2026, 12, 1)
+
+    // Reference times fetched live from GET https://equran.id/api/v2/shalat on 2026-12-30.
+    private fun assertCityParity(
+        label: String,
+        lat: Double,
+        lon: Double,
+        tz: String,
+        expectedSubuh: String,
+        expectedDzuhur: String,
+        expectedAshar: String,
+        expectedMaghrib: String,
+        expectedIsya: String,
+        toleranceMin: Long = 3L,
+    ) {
+        val loc = SavedLocation(label, lat, lon, tz)
+        val sched = PrayerCalculator.calculate(loc, date)
+        val expected = mapOf(
+            PrayerSlot.SUBUH to expectedSubuh,
+            PrayerSlot.DZUHUR to expectedDzuhur,
+            PrayerSlot.ASHAR to expectedAshar,
+            PrayerSlot.MAGHRIB to expectedMaghrib,
+            PrayerSlot.ISYA to expectedIsya,
+        )
+        expected.forEach { (slot, hhmm) ->
+            val actual = LocalTime.parse(sched.formatTime(sched.prayers.getValue(slot)))
+            val ref = LocalTime.parse(hhmm)
+            val diff = abs(actual.toSecondOfDay() - ref.toSecondOfDay()) / 60L
+            assertTrue(
+                "$label ${slot.label}: actual=$actual ref=$ref diff=${diff}m (> ${toleranceMin}m)",
+                diff <= toleranceMin,
+            )
+        }
+        // Assert timezone-aware ordering.
+        val times = PrayerSlot.entries.map { sched.prayers.getValue(it) }
+        assertTrue("$label times must increase monotonically", times == times.sorted())
+        assertEquals(ZoneId.of(tz), sched.zoneId)
+    }
+
+    @Test
+    fun kemenagParityAcrossIndonesianTimeZones() {
+        assertCityParity("Jakarta", -6.2088, 106.8456, "Asia/Jakarta", "04:06", "11:45", "15:10", "17:58", "19:13")
+        assertCityParity("Banda Aceh", 5.5483, 95.3238, "Asia/Jakarta", "05:13", "12:31", "15:53", "18:26", "19:39")
+        assertCityParity("Makassar", -5.1477, 119.4327, "Asia/Makassar", "04:18", "11:55", "15:19", "18:06", "19:21")
+        assertCityParity("Jayapura", -2.5337, 140.7181, "Asia/Jayapura", "03:58", "11:30", "14:54", "17:37", "18:51")
+    }
+
+    @Test
+    fun qiblaBearingsMatchReference() {
+        assertEquals(295.15, PrayerCalculator.qiblaDirectionDegrees(-6.2088, 106.8456), 0.15)
+        assertEquals(292.48, PrayerCalculator.qiblaDirectionDegrees(-5.1477, 119.4327), 0.15)
+        assertEquals(291.34, PrayerCalculator.qiblaDirectionDegrees(-2.5337, 140.7181), 0.15)
+        assertEquals(292.17, PrayerCalculator.qiblaDirectionDegrees(5.5483, 95.3238), 0.15)
+    }
+
+    @Test
+    fun compassSmoothingHandlesNorthWrapAround() {
+        assertEquals(2f, HeadingMath.shortestAngleDelta(359f, 1f), 0.001f)
+        assertEquals(-2f, HeadingMath.shortestAngleDelta(1f, 359f), 0.001f)
+        val smoothed = HeadingMath.smoothAngle(359f, 1f, alpha = 0.5f)
+        assertEquals(0f, smoothed, 0.001f)
+        assertTrue(HeadingMath.isAligned(358f, 1.0, toleranceDeg = 5f))
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mushafku</string>
+    <string name="notif_channel_adzan">Alarm Adzan</string>
+    <string name="notif_channel_adzan_desc">Notifikasi suara adzan lengkap saat waktu sholat tiba</string>
+    <string name="action_stop_adzan">Hentikan</string>
+</resources>

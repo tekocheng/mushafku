@@ -1,0 +1,58 @@
+package id.mushafku
+
+import id.mushafku.data.AudioDownloader
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.file.Files
+
+class AudioDownloaderTest {
+    @Test
+    fun interruptedDownloadLeavesPartFileAndNeverCreatesMp3() {
+        val dir = Files.createTempDirectory("mushafku-dl-test").toFile()
+        try {
+            val target = AudioDownloader.fileFor(dir, "05", 1)
+            val truncated = ByteArray(100) { 1 }
+            var failed = false
+            try {
+                AudioDownloader.writeAtomically(
+                    input = ByteArrayInputStream(truncated),
+                    target = target,
+                    expectedBytes = 500L,
+                    deletePartOnError = false,
+                )
+            } catch (_: IllegalStateException) {
+                failed = true
+            }
+            assertTrue("Expected truncated read to fail", failed)
+            assertFalse("Target MP3 must not exist after interrupted read", target.exists())
+            assertTrue("Sibling .part file should exist", File(target.parentFile, "001.mp3.part").isFile)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun completeDownloadRenamesAtomically() {
+        val dir = Files.createTempDirectory("mushafku-dl-ok").toFile()
+        try {
+            val target = AudioDownloader.fileFor(dir, "05", 114)
+            val bytes = ByteArray(256) { 7 }
+            val result = AudioDownloader.writeAtomically(
+                input = ByteArrayInputStream(bytes),
+                target = target,
+                expectedBytes = bytes.size.toLong(),
+                deletePartOnError = false,
+            )
+            assertEquals(target.absolutePath, result.absolutePath)
+            assertTrue(target.isFile)
+            assertEquals(256L, target.length())
+            assertFalse(File(target.parentFile, "114.mp3.part").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

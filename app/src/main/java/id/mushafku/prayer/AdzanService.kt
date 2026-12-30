@@ -1,0 +1,166 @@
+package id.mushafku.prayer
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import id.mushafku.R
+import id.mushafku.audio.QuranPlaybackService
+import id.mushafku.ui.MainActivity
+
+class AdzanService : Service() {
+    private var mediaPlayer: MediaPlayer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == PrayerScheduler.ACTION_STOP_ADZAN) {
+            stopAndCleanup()
+            return START_NOT_STICKY
+        }
+
+        val slotKey = intent?.getStringExtra(PrayerScheduler.EXTRA_SLOT_KEY)
+        val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: PrayerSlot.DZUHUR
+        ensureChannel(this)
+
+        val notification = buildNotification(slot)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+
+        QuranPlaybackService.pauseIfPlaying()
+        acquireWakeLock()
+        playAdzan(if (slot.isFajr) R.raw.adzan_fajr else R.raw.adzan_regular)
+        return START_NOT_STICKY
+    }
+
+    private fun acquireWakeLock() {
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mushafku:adzan").apply {
+            setReferenceCounted(false)
+            acquire(6L * 60_000L)
+        }
+    }
+
+    private fun playAdzan(rawResId: Int) {
+        releasePlayer()
+        runCatching {
+            val afd = resources.openRawResourceFd(rawResId)
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                setOnCompletionListener { stopAndCleanup() }
+                setOnErrorListener { _, _, _ ->
+                    stopAndCleanup()
+                    true
+                }
+                prepare()
+                start()
+            }
+            mediaPlayer = player
+        }.onFailure {
+            stopAndCleanup()
+        }
+    }
+
+    private fun buildNotification(slot: PrayerSlot) =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_nav_prayer)
+            .setContentTitle("Waktu ${slot.label}")
+            .setContentText("Adzan sedang berkumandang")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
+            .setContentIntent(openAppIntent())
+            .addAction(
+                R.drawable.ic_close,
+                getString(R.string.action_stop_adzan),
+                stopPendingIntent(this),
+            )
+            .build()
+
+    private fun openAppIntent(): PendingIntent =
+        PendingIntent.getActivity(
+            this,
+            2001,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun releasePlayer() {
+        mediaPlayer?.run {
+            runCatching { if (isPlaying) stop() }
+            runCatching { release() }
+        }
+        mediaPlayer = null
+    }
+
+    private fun stopAndCleanup() {
+        releasePlayer()
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        releasePlayer()
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val CHANNEL_ID = "adzan_alarm"
+        const val NOTIF_ID = 4101
+
+        fun ensureChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.notif_channel_adzan),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notif_channel_adzan_desc)
+                // Audio is played by AdzanService via USAGE_ALARM so it can be dismissed cleanly.
+                setSound(null, null)
+                enableVibration(true)
+            }
+            nm.createNotificationChannel(channel)
+        }
+
+        fun stopPendingIntent(context: Context): PendingIntent {
+            val stopIntent = Intent(context, AdzanReceiver::class.java).apply {
+                action = PrayerScheduler.ACTION_STOP_ADZAN
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                2002,
+                stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+    }
+}
