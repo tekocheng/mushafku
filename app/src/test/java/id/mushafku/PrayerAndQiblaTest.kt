@@ -21,7 +21,9 @@ import id.mushafku.ui.playingAyatForSurah
 import id.mushafku.ui.resolvePlaylistStartIndex
 import id.mushafku.ui.resolveRepeatMode
 import id.mushafku.ui.toArabicDigits
+import id.mushafku.ui.truncateGraphemes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -110,6 +112,12 @@ class PrayerAndQiblaTest {
         val tomorrow = PrayerCalculator.calculate(jakarta, date.plusDays(1))
         assertEquals(PrayerSlot.SUBUH, next.slot)
         assertEquals(tomorrow.prayers.getValue(PrayerSlot.SUBUH), next.epochMillis)
+
+        // Positive ihtiyat pushes today's late Isya past midnight boundary relative to offset=0.
+        val justAfterBaseIsha = today.prayers.getValue(PrayerSlot.ISYA) + 60_000L
+        val nextOffset = PrayerCalculator.nextPrayer(jakarta, justAfterBaseIsha, offsetMinutes = 10)
+        assertEquals(PrayerSlot.ISYA, nextOffset.slot)
+        assertEquals(today.prayers.getValue(PrayerSlot.ISYA) + 10L * 60_000L, nextOffset.epochMillis)
     }
 
     @Test
@@ -118,6 +126,10 @@ class PrayerAndQiblaTest {
         assertEquals(PrayerAlertMode.ADZAN, migrated[PrayerSlot.SUBUH])
         assertEquals(PrayerAlertMode.OFF, migrated[PrayerSlot.DZUHUR])
         assertEquals(PrayerAlertMode.ADZAN, migrated[PrayerSlot.MAGHRIB])
+
+        val corrupt = UserStore.resolveAlarmModes("{not-json", setOf("ashar"))
+        assertEquals(PrayerAlertMode.ADZAN, corrupt[PrayerSlot.ASHAR])
+        assertEquals(PrayerAlertMode.OFF, corrupt[PrayerSlot.SUBUH])
 
         val parsed = UserStore.resolveAlarmModes(
             """{"subuh":"ADZAN","dzuhur":"SILENT","ashar":"BOGUS","maghrib":"NOTIF_ADZAN"}""",
@@ -158,7 +170,9 @@ class PrayerAndQiblaTest {
         assertEquals(Player.REPEAT_MODE_OFF, resolveRepeatMode(AudioPlaybackMode.SINGLE, itemCount = 1))
         assertEquals(Player.REPEAT_MODE_OFF, resolveRepeatMode(AudioPlaybackMode.AUTO_NEXT, itemCount = 7))
         assertEquals(Player.REPEAT_MODE_ONE, resolveRepeatMode(AudioPlaybackMode.REPEAT_ONE, itemCount = 1))
-        assertEquals(Player.REPEAT_MODE_ALL, resolveRepeatMode(AudioPlaybackMode.REPEAT_ONE, itemCount = 7))
+        assertEquals(Player.REPEAT_MODE_ONE, resolveRepeatMode(AudioPlaybackMode.REPEAT_ONE, itemCount = 7))
+        assertEquals(Player.REPEAT_MODE_ONE, resolveRepeatMode(AudioPlaybackMode.REPEAT_SURAH, itemCount = 1))
+        assertEquals(Player.REPEAT_MODE_ALL, resolveRepeatMode(AudioPlaybackMode.REPEAT_SURAH, itemCount = 7))
     }
 
     @Test
@@ -181,6 +195,9 @@ class PrayerAndQiblaTest {
         assertNull(IslamicCalendar.toGregorian(1200, 1, 1))
         assertTrue(IslamicCalendar.ramadhanSchedule(jakarta, 1200).isEmpty())
         assertTrue(IslamicCalendar.eventsForYear(1200).isEmpty())
+        assertEquals(1500, IslamicCalendar.ramadhanYearFor(LocalDate.of(2100, 1, 1)))
+        assertEquals("-", IslamicCalendar.monthName(0))
+        assertEquals("-", IslamicCalendar.monthName(13))
 
         val events = IslamicCalendar.eventsForYear(1448)
         assertEquals(11, events.size)
@@ -219,13 +236,17 @@ class PrayerAndQiblaTest {
         assertEquals(0, resolvePlaylistStartIndex(listOf("05:1:2", "05:1:3"), "05:1:1"))
 
         assertEquals("١٢٣", toArabicDigits(123))
+        assertEquals("بِسْمِ", truncateGraphemes("بِسْمِ اللّٰهِ", 3))
         val share = formatAyatShareText(
             "Al-Fatihah",
             1,
-            AyatItem(1, "بِسْمِ اللّٰهِ", "Bismillāh", "Dengan nama Allah"),
+            AyatItem(1, "بِسْمِ اللّٰهِ \u08D6", "Bismillāh", "Dengan nama Allah"),
         )
         assertTrue(share.contains("QS. Al-Fatihah (1): 1"))
         assertTrue(share.contains("Dengan nama Allah"))
+        assertFalse(share.contains('—'))
+        assertFalse(share.contains('\u08D6'))
+        assertTrue(share.contains('ع'))
 
         val counts = mapOf(1 to 7, 2 to 286, 114 to 6)
         assertEquals(1 to 2, nextPlaybackTarget("05:1:1", counts))

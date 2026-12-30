@@ -67,8 +67,10 @@ object MuazinCatalog {
     fun fajrById(id: String): MuazinInfo =
         fajr.firstOrNull { it.id == id } ?: fajr.first { it.id == DEFAULT_FAJR_ID }
 
+    private val SAFE_ID_REGEX = Regex("[^a-z0-9_]")
+
     fun localFile(context: Context, muazinId: String): File {
-        val safe = muazinId.replace(Regex("[^a-z0-9_]"), "")
+        val safe = muazinId.replace(SAFE_ID_REGEX, "").ifEmpty { DEFAULT_REGULAR_ID }
         return File(File(context.applicationContext.noBackupFilesDir, "adzan"), "$safe.mp3")
     }
 

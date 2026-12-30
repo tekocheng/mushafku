@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -38,8 +39,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,7 +56,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -71,6 +73,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,8 +85,11 @@ import androidx.core.net.toUri
 import id.mushafku.R
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
+import id.mushafku.ui.theme.CardShape
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 import kotlin.math.abs
 
 enum class AppTab(val label: String, val iconRes: Int) {
@@ -118,8 +124,8 @@ fun FloatingPillNavBar(
     val currentOnSelectTab by rememberUpdatedState(onSelectTab)
     var isDraggingPill by remember { mutableStateOf(false) }
     var dragTargetIndex by remember { mutableIntStateOf(selectedIndex) }
-    val itemBounds = remember { mutableStateMapOf<Int, Rect>() }
-    val dragStartBounds = remember { mutableStateMapOf<Int, Rect>() }
+    val itemBounds = remember { HashMap<Int, Rect>() }
+    val dragStartBounds = remember { HashMap<Int, Rect>() }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
@@ -131,9 +137,9 @@ fun FloatingPillNavBar(
         val horizontalPad = when {
             maxWidth > 600.dp -> 32.dp
             maxWidth > 400.dp -> 24.dp
-            else -> 16.dp
+            else -> 12.dp
         }
-        val barWidth = minOf(maxWidth - horizontalPad * 2, 420.dp)
+        val barWidth = minOf(maxWidth - horizontalPad * 2, 440.dp)
 
         Box(
             modifier = Modifier
@@ -221,6 +227,7 @@ fun FloatingPillNavBar(
                         Surface(
                             modifier = Modifier
                                 .weight(weight)
+                                .widthIn(min = 48.dp)
                                 .onGloballyPositioned { coords ->
                                     val pos = coords.positionInParent()
                                     itemBounds[index] = Rect(
@@ -238,7 +245,7 @@ fun FloatingPillNavBar(
                                 )
                                 .semantics {
                                     // Avoid reading the tab name twice when the label Text is visible.
-                                    if (!isSelected) contentDescription = tab.label
+                                    contentDescription = tab.label
                                 },
                             shape = CircleShape,
                             color = containerColor,
@@ -247,7 +254,7 @@ fun FloatingPillNavBar(
                             Row(
                                 modifier = Modifier
                                     .heightIn(min = 52.dp)
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -265,7 +272,10 @@ fun FloatingPillNavBar(
                                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 750f),
                                     ) + fadeOut(spring(stiffness = 750f)),
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    ) {
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = tab.label,
@@ -297,10 +307,10 @@ fun segmentedButtonColors(
 ) = SegmentedButtonDefaults.colors(
     activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
     activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    activeBorderColor = MaterialTheme.colorScheme.outline,
     inactiveContainerColor = inactiveContainerColor,
     inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    inactiveBorderColor = MaterialTheme.colorScheme.outline,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -326,8 +336,7 @@ fun ThemePreferenceSection(
                         Text(
                             mode.displayLabel(),
                             style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
@@ -338,10 +347,17 @@ fun ThemePreferenceSection(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.large,
+                shape = CardShape,
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = dynamicColorEnabled,
+                            role = Role.Switch,
+                            onValueChange = onDynamicColorChange,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
@@ -352,7 +368,7 @@ fun ThemePreferenceSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange)
+                    Switch(checked = dynamicColorEnabled, onCheckedChange = null)
                 }
             }
         }
@@ -379,8 +395,7 @@ fun UpdateChannelSegmentedRow(
                     Text(
                         "Jalur ${ch.label}",
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
@@ -405,33 +420,56 @@ fun hasNotificationPermission(context: Context): Boolean {
     ) == PackageManager.PERMISSION_GRANTED
 }
 
-fun launchApkInstaller(context: Context, apkFile: File, onMessage: (String) -> Unit) {
-    if (!context.packageManager.canRequestPackageInstalls()) {
-        onMessage("Izinkan 'Instal aplikasi tidak dikenal' di Setelan, lalu ketuk Unduh & Pasang lagi.")
-        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-            data = "package:${context.packageName}".toUri()
+fun isIgnoringBatteryOptimizations(context: Context): Boolean =
+    context.getSystemService(PowerManager::class.java)
+        ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+
+@SuppressLint("BatteryLife")
+fun openBatteryOptimizationSettings(context: Context) {
+    val requestIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        data = "package:${context.packageName}".toUri()
+    }
+    if (runCatching { context.startActivity(requestIntent) }.isFailure) {
+        runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+    }
+}
+
+fun canInstallApk(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+fun promptInstallUnknownApps(context: Context, onMessage: (String) -> Unit) {
+    onMessage("Izinkan 'Instal aplikasi tidak dikenal' di Setelan, lalu ketuk Unduh & Pasang lagi.")
+    val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+        data = "package:${context.packageName}".toUri()
+    }
+    runCatching { context.startActivity(settingsIntent) }
+}
+
+fun launchApkInstaller(context: Context, apkFile: File, onMessage: (String) -> Unit): Boolean {
+    if (!canInstallApk(context)) {
+        promptInstallUnknownApps(context, onMessage)
+        return false
+    }
+    return runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(settingsIntent) }
-        return
-    }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(installIntent) }
-        .onFailure { onMessage("Tidak dapat membuka installer APK: ${it.message}") }
+        context.startActivity(installIntent)
+    }.onFailure {
+        onMessage("Tidak dapat membuka installer APK: ${it.message}")
+    }.isSuccess
 }
 
 /**
- * Prefers NETWORK_PROVIDER (fast indoors) before GPS_PROVIDER, with a 10 s timeout
- * and single-shot guard so callers never hang waiting for a cold GPS fix.
+ * Prefers NETWORK_PROVIDER (fast indoors) before GPS_PROVIDER, with a 10 s timeout,
+ * cancellation cleanup, and single-shot guard so callers never hang or leak listeners.
  */
 @SuppressLint("MissingPermission")
-fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
+suspend fun resolveSingleLocation(context: Context): Location? = suspendCancellableCoroutine { cont ->
     val lm = context.getSystemService(LocationManager::class.java) ?: run {
-        onResult(null)
-        return
+        cont.resume(null)
+        return@suspendCancellableCoroutine
     }
     val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
         .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
@@ -441,30 +479,50 @@ fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
         .minByOrNull { it.accuracy }
 
     if (providers.isEmpty()) {
-        onResult(bestLastKnown)
-        return
+        cont.resume(bestLastKnown)
+        return@suspendCancellableCoroutine
     }
 
     val done = AtomicBoolean(false)
+    val lock = Any()
     val mainHandler = Handler(Looper.getMainLooper())
     var cancelSignal: CancellationSignal? = null
     var legacyListener: LocationListener? = null
 
+    fun cleanup() {
+        val signal: CancellationSignal?
+        val listener: LocationListener?
+        synchronized(lock) {
+            signal = cancelSignal
+            cancelSignal = null
+            listener = legacyListener
+            legacyListener = null
+        }
+        mainHandler.removeCallbacksAndMessages(null)
+        signal?.cancel()
+        listener?.let { runCatching { lm.removeUpdates(it) } }
+    }
+
     fun finish(loc: Location?) {
         if (!done.compareAndSet(false, true)) return
-        mainHandler.removeCallbacksAndMessages(null)
-        mainHandler.post { onResult(loc ?: bestLastKnown) }
+        cleanup()
+        if (cont.isActive) cont.resume(loc ?: bestLastKnown)
     }
 
-    val timeout = Runnable {
-        cancelSignal?.cancel()
-        legacyListener?.let { runCatching { lm.removeUpdates(it) } }
-        finish(bestLastKnown)
+    cont.invokeOnCancellation {
+        if (done.compareAndSet(false, true)) cleanup()
     }
-    mainHandler.postDelayed(timeout, 10_000L)
+
+    mainHandler.postDelayed({ finish(bestLastKnown) }, 10_000L)
 
     fun tryProvider(index: Int) {
-        if (done.get()) return
+        val previous: LocationListener?
+        synchronized(lock) {
+            if (done.get()) return
+            previous = legacyListener
+            legacyListener = null
+        }
+        previous?.let { runCatching { lm.removeUpdates(it) } }
         if (index >= providers.size) {
             finish(bestLastKnown)
             return
@@ -472,7 +530,16 @@ fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
         val chosen = providers[index]
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val signal = CancellationSignal()
-            cancelSignal = signal
+            val cancelled = synchronized(lock) {
+                if (done.get()) true else {
+                    cancelSignal = signal
+                    false
+                }
+            }
+            if (cancelled) {
+                signal.cancel()
+                return
+            }
             runCatching {
                 lm.getCurrentLocation(chosen, signal, ContextCompat.getMainExecutor(context)) { loc ->
                     if (loc != null) finish(loc) else tryProvider(index + 1)
@@ -486,7 +553,13 @@ fun resolveSingleLocation(context: Context, onResult: (Location?) -> Unit) {
                 override fun onProviderEnabled(provider: String) = Unit
                 override fun onProviderDisabled(provider: String) = tryProvider(index + 1)
             }
-            legacyListener = listener
+            val cancelled = synchronized(lock) {
+                if (done.get()) true else {
+                    legacyListener = listener
+                    false
+                }
+            }
+            if (cancelled) return
             @Suppress("DEPRECATION")
             runCatching {
                 lm.requestSingleUpdate(chosen, listener, Looper.getMainLooper())

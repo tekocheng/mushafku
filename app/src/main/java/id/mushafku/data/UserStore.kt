@@ -12,7 +12,8 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 enum class AudioPlaybackMode(val label: String) {
     SINGLE("Sekali"),
-    REPEAT_ONE("Ulang"),
+    REPEAT_ONE("Ulang Ayat"),
+    REPEAT_SURAH("Ulang Surat"),
     AUTO_NEXT("Lanjut"),
 }
 
@@ -31,6 +32,7 @@ enum class FontSizePreset(
 
 class UserStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("mushafku_prefs", Context.MODE_PRIVATE)
+    private val mutationLock = Any()
 
     private inline fun <reified T : Enum<T>> readEnum(key: String, default: T): T =
         runCatching { enumValueOf<T>(prefs.getString(key, default.name) ?: default.name) }
@@ -51,8 +53,14 @@ class UserStore(context: Context) {
             return if (s in 1..114 && a >= 1) s to a else null
         }
         set(value) {
-            if (value == null) return
-            prefs.edit { putInt(KEY_LAST_SURAH, value.first).putInt(KEY_LAST_AYAT, value.second) }
+            prefs.edit {
+                if (value == null) {
+                    remove(KEY_LAST_SURAH)
+                    remove(KEY_LAST_AYAT)
+                } else {
+                    putInt(KEY_LAST_SURAH, value.first).putInt(KEY_LAST_AYAT, value.second)
+                }
+            }
         }
 
     var savedLocation: SavedLocation
@@ -81,17 +89,19 @@ class UserStore(context: Context) {
         return resolveAlarmModes(raw, legacy, AppJson)
     }
 
-    fun setAlarmMode(slot: PrayerSlot, mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> {
-        val updated = getAlarmModes().toMutableMap().apply { put(slot, mode) }
-        saveAlarmModes(updated)
-        return updated
-    }
+    fun setAlarmMode(slot: PrayerSlot, mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> =
+        synchronized(mutationLock) {
+            val updated = getAlarmModes().toMutableMap().apply { put(slot, mode) }
+            saveAlarmModes(updated)
+            updated
+        }
 
-    fun setAllAlarmModes(mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> {
-        val updated = PrayerSlot.entries.associateWith { mode }
-        saveAlarmModes(updated)
-        return updated
-    }
+    fun setAllAlarmModes(mode: PrayerAlertMode): Map<PrayerSlot, PrayerAlertMode> =
+        synchronized(mutationLock) {
+            val updated = PrayerSlot.entries.associateWith { mode }
+            saveAlarmModes(updated)
+            updated
+        }
 
     private fun saveAlarmModes(modes: Map<PrayerSlot, PrayerAlertMode>) {
         val raw = modes.entries.associate { it.key.key to it.value.name }
@@ -162,7 +172,7 @@ class UserStore(context: Context) {
         return runCatching { AppJson.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
     }
 
-    fun toggleBookmark(entry: BookmarkEntry): List<BookmarkEntry> {
+    fun toggleBookmark(entry: BookmarkEntry): List<BookmarkEntry> = synchronized(mutationLock) {
         val current = getBookmarks().toMutableList()
         val idx = current.indexOfFirst { it.surah == entry.surah && it.ayat == entry.ayat }
         if (idx >= 0) {
@@ -171,13 +181,22 @@ class UserStore(context: Context) {
             current.add(0, entry)
         }
         prefs.edit { putString(KEY_BOOKMARKS, AppJson.encodeToString(current)) }
-        return current
+        current
     }
 
-    fun removeBookmark(surah: Int, ayat: Int): List<BookmarkEntry> {
+    fun addBookmark(entry: BookmarkEntry): List<BookmarkEntry> = synchronized(mutationLock) {
+        val current = getBookmarks().toMutableList()
+        if (current.none { it.surah == entry.surah && it.ayat == entry.ayat }) {
+            current.add(0, entry)
+            prefs.edit { putString(KEY_BOOKMARKS, AppJson.encodeToString(current)) }
+        }
+        current
+    }
+
+    fun removeBookmark(surah: Int, ayat: Int): List<BookmarkEntry> = synchronized(mutationLock) {
         val updated = getBookmarks().filterNot { it.surah == surah && it.ayat == ayat }
         prefs.edit { putString(KEY_BOOKMARKS, AppJson.encodeToString(updated)) }
-        return updated
+        updated
     }
 
     companion object {

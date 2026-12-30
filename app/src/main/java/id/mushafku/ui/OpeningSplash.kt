@@ -14,11 +14,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -33,12 +36,14 @@ import kotlinx.coroutines.delay
 fun OpeningSplash(onFinished: () -> Unit) {
     val emblemProgress = remember { Animatable(0f) }
     val titleProgress = remember { Animatable(0f) }
+    val currentOnFinished by rememberUpdatedState(onFinished)
+    val titleOffsetPx = with(LocalDensity.current) { 16.dp.toPx() }
 
     LaunchedEffect(Unit) {
         emblemProgress.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
         titleProgress.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
         delay(120L)
-        onFinished()
+        currentOnFinished()
     }
 
     Box(
@@ -81,7 +86,7 @@ fun OpeningSplash(onFinished: () -> Unit) {
                 modifier = Modifier.graphicsLayer {
                     val p = titleProgress.value
                     alpha = p
-                    translationY = (1f - p) * 16f
+                    translationY = (1f - p) * titleOffsetPx
                 },
             )
         }

@@ -44,6 +44,11 @@ class AppUpdaterTest {
                 "name": "Mushafku-v0.1.0-ci.10.bbbb222.apk",
                 "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0-ci.10.bbbb222/Mushafku-v0.1.0-ci.10.bbbb222.apk",
                 "size": 1000
+              },
+              {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0-ci.10.bbbb222/SHA256SUMS.txt",
+                "size": 100
               }
             ]
           },
@@ -58,6 +63,11 @@ class AppUpdaterTest {
                 "name": "Mushafku-v0.1.0.apk",
                 "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0/Mushafku-v0.1.0.apk",
                 "size": 1200
+              },
+              {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.1.0/SHA256SUMS.txt",
+                "size": 100
               }
             ]
           }
@@ -107,6 +117,11 @@ class AppUpdaterTest {
                   "name": "Mushafku-v0.6.0.apk",
                   "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.6.0/Mushafku-v0.6.0.apk",
                   "size": 1200
+                },
+                {
+                  "name": "SHA256SUMS.txt",
+                  "browser_download_url": "https://github.com/tekocheng/mushafku/releases/download/v0.6.0/SHA256SUMS.txt",
+                  "size": 100
                 }
               ]
             }
@@ -118,12 +133,13 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun shouldAutoCheckRespectsToggleAndSixHourWindow() {
+    fun shouldAutoCheckRespectsToggleWindowAndClockRollback() {
         val now = 10L * 60L * 60L * 1000L
         assertFalse(AppUpdater.shouldAutoCheck(0L, now, enabled = false))
         assertTrue(AppUpdater.shouldAutoCheck(0L, now, enabled = true))
         assertFalse(AppUpdater.shouldAutoCheck(now - 5L * 60L * 60L * 1000L, now, enabled = true))
         assertTrue(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS, now, enabled = true))
+        assertTrue(AppUpdater.shouldAutoCheck(now + 60_000L, now, enabled = true))
         assertEquals(
             "Perbaikan bug widget",
             AppUpdater.cleanReleaseNotes("**Perbaikan** bug widget\n**Full Changelog**: https://github.com/x/y/compare/a...b"),
@@ -136,34 +152,42 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun parseRejectsInvalidVersionStrings() {
+    fun parseRejectsInvalidVersionStringsAndOverflow() {
         assertNull(ParsedVersion.parse(""))
         assertNull(ParsedVersion.parse("0.7.2-rc1"))
         assertNull(ParsedVersion.parse("0.7"))
         assertNull(ParsedVersion.parse("v0.7.2\nfoo"))
+        assertNull(ParsedVersion.parse("0.1.0-ci.99999999999999.aaaa111"))
     }
 
     @Test
-    fun updaterRejectsDraftPrereleaseMissingApkAndForeignOrigin() {
-        val draft = """[{"tag_name":"v9.0.0","draft":true,"prerelease":false,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0","assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/Mushafku-v9.0.0.apk","size":100}]}]"""
+    fun updaterRejectsDraftPrereleaseMissingAssetsAndForeignRepo() {
+        val draft = """[{"tag_name":"v9.0.0","draft":true,"prerelease":false,"assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/Mushafku-v9.0.0.apk","size":100},{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/SHA256SUMS.txt","size":100}]}]"""
         assertNull(AppUpdater.findUpdateFromJson(draft, "0.1.0", UpdateChannel.CI))
 
-        val preSingle = """{"tag_name":"v9.0.0-ci.1.aaaa111","draft":false,"prerelease":true,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0-ci.1.aaaa111","assets":[{"name":"Mushafku-v9.0.0-ci.1.aaaa111.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0-ci.1.aaaa111/Mushafku-v9.0.0-ci.1.aaaa111.apk","size":100}]}"""
+        val preSingle = """{"tag_name":"v9.0.0-ci.1.aaaa111","draft":false,"prerelease":true,"assets":[{"name":"Mushafku-v9.0.0-ci.1.aaaa111.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0-ci.1.aaaa111/Mushafku-v9.0.0-ci.1.aaaa111.apk","size":100},{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0-ci.1.aaaa111/SHA256SUMS.txt","size":100}]}"""
         assertNull(AppUpdater.findUpdateFromSingleReleaseJson(preSingle, "0.1.0", UpdateChannel.STABLE))
 
-        val noApk = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0","assets":[{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/SHA256SUMS.txt","size":100}]}]"""
+        val noApk = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/SHA256SUMS.txt","size":100}]}]"""
         assertNull(AppUpdater.findUpdateFromJson(noApk, "0.1.0", UpdateChannel.STABLE))
 
-        val foreignOrigin = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"html_url":"https://github.com/tekocheng/mushafku/releases/tag/v9.0.0","assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://evil.example/Mushafku-v9.0.0.apk","size":100}]}]"""
+        val noSums = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://github.com/tekocheng/mushafku/releases/download/v9.0.0/Mushafku-v9.0.0.apk","size":100}]}]"""
+        assertNull(AppUpdater.findUpdateFromJson(noSums, "0.1.0", UpdateChannel.STABLE))
+
+        val foreignOrigin = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://evil.example/Mushafku-v9.0.0.apk","size":100},{"name":"SHA256SUMS.txt","browser_download_url":"https://evil.example/SHA256SUMS.txt","size":100}]}]"""
         assertNull(AppUpdater.findUpdateFromJson(foreignOrigin, "0.1.0", UpdateChannel.STABLE))
+
+        val foreignRepoPrefix = """[{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[{"name":"Mushafku-v9.0.0.apk","browser_download_url":"https://github.com/tekocheng/mushafku-evil/releases/download/v9.0.0/Mushafku-v9.0.0.apk","size":100},{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/tekocheng/mushafku-evil/releases/download/v9.0.0/SHA256SUMS.txt","size":100}]}]"""
+        assertNull(AppUpdater.findUpdateFromJson(foreignRepoPrefix, "0.1.0", UpdateChannel.STABLE))
     }
 
     @Test
     fun sha256SumsParserExtractsMatchingFileHash() {
         val hash = "a".repeat(64)
-        val sums = "$hash  Mushafku-v0.1.0.apk\n${"b".repeat(64)}  other.apk\n"
+        val sums = "$hash  Mushafku-v0.1.0.apk\r\n${"b".repeat(64)}  other.apk\r\n"
         assertEquals(hash, AppUpdater.parseSha256ForFile(sums, "Mushafku-v0.1.0.apk"))
-        assertEquals(hash, AppUpdater.parseSha256ForFile("${hash.uppercase()} *dist/Mushafku-v0.1.0.apk\n", "Mushafku-v0.1.0.apk"))
+        assertEquals(hash, AppUpdater.parseSha256ForFile("${hash.uppercase()} *dist/Mushafku-v0.1.0.apk\r\n", "Mushafku-v0.1.0.apk"))
+        assertNull(AppUpdater.parseSha256ForFile("${"g".repeat(64)}  Mushafku-v0.1.0.apk\n", "Mushafku-v0.1.0.apk"))
         assertNull(AppUpdater.parseSha256ForFile("${"a".repeat(63)}  Mushafku-v0.1.0.apk\n", "Mushafku-v0.1.0.apk"))
         assertNull(AppUpdater.parseSha256ForFile(sums, "missing.apk"))
     }

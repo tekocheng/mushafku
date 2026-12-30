@@ -1,9 +1,5 @@
 package id.mushafku.ui
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,8 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,11 +41,12 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -64,9 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.mushafku.BuildConfig
 import id.mushafku.R
 import id.mushafku.data.AudioDownloader
@@ -78,9 +75,20 @@ import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.MuazinInfo
-import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.ui.theme.AmiriFontFamily
+import id.mushafku.ui.theme.CardShape
 import id.mushafku.ui.theme.LocalExtraColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val AppCredits = listOf(
+    "Al-Qur'an, terjemahan, tafsir & 6 qari" to "Kemenag RI via EQuran.id API v2",
+    "Hadits harian" to "HR. Bukhari via fawazahmed0/hadith-api",
+    "Rekaman adzan" to "Archive.org (PD Mark 1.0): Nasser al Qatami, Majed al Hamathani, Ahmed al Imadi, Mokhtar Hadj Slimane, Misyari Rasyid Al-Afasi",
+    "Font Arab" to "Amiri (SIL OFL 1.1)",
+    "Jadwal sholat & kiblat" to "adhan2 (MIT)",
+    "Data kabupaten/kota" to "cahyadsn/wilayah (MIT, Kepmendagri 2025)",
+)
 
 enum class SettingsSection(val title: String) {
     DISPLAY("Tampilan"),
@@ -115,6 +123,7 @@ fun SettingsScreen(
     autoCheckUpdate: Boolean,
     checkingUpdate: Boolean,
     updateStatus: String?,
+    updateIsError: Boolean = false,
     latestFoundUpdate: AvailableUpdate?,
     onShowPendingUpdate: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
@@ -131,9 +140,11 @@ fun SettingsScreen(
     onDeleteMuazin: (MuazinInfo) -> Unit,
     onPlayTestQuran: (SurahSummary) -> Unit,
     onDownloadTestQuran: (SurahSummary) -> Unit,
+    onCancelTestQuranDownload: (SurahSummary) -> Unit = {},
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
+    onMessage: (String) -> Unit = {},
 ) {
     AnimatedContent(
         targetState = section,
@@ -169,7 +180,7 @@ fun SettingsScreen(
                     Triple(
                         SettingsSection.VOICES,
                         R.drawable.ic_mic,
-                        "${QariCatalog.byId(selectedQariId).name} · ${MuazinCatalog.regularById(selectedRegularMuazinId).name}",
+                        "${QariCatalog.byId(selectedQariId).name} · ${MuazinCatalog.regularById(selectedRegularMuazinId).name} · ${MuazinCatalog.fajrById(selectedFajrMuazinId).name}",
                     ),
                     Triple(
                         SettingsSection.PERMISSIONS,
@@ -233,7 +244,7 @@ fun SettingsScreen(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -298,7 +309,7 @@ fun SettingsScreen(
                             onDeleteMuazin = onDeleteMuazin,
                         )
 
-                        SettingsSection.PERMISSIONS -> PermissionsSettingsContent()
+                        SettingsSection.PERMISSIONS -> PermissionsChecklist()
 
                         SettingsSection.AUDIO_TEST -> AudioTestSection(
                             alFatihah = alFatihah,
@@ -312,6 +323,8 @@ fun SettingsScreen(
                             onSelectQari = onSelectQari,
                             onPlayTestQuran = onPlayTestQuran,
                             onDownloadTestQuran = onDownloadTestQuran,
+                            onCancelTestQuranDownload = onCancelTestQuranDownload,
+                            onMessage = onMessage,
                         )
 
                         SettingsSection.ABOUT -> AboutAndUpdateContent(
@@ -319,6 +332,7 @@ fun SettingsScreen(
                             autoCheckUpdate = autoCheckUpdate,
                             checkingUpdate = checkingUpdate,
                             updateStatus = updateStatus,
+                            updateIsError = updateIsError,
                             latestFoundUpdate = latestFoundUpdate,
                             onShowPendingUpdate = onShowPendingUpdate,
                             onUpdateChannelChange = onUpdateChannelChange,
@@ -372,8 +386,7 @@ private fun DisplaySettingsContent(
                         Text(
                             preset.label,
                             style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
@@ -383,7 +396,7 @@ private fun DisplaySettingsContent(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -442,7 +455,7 @@ private fun DisplaySettingsContent(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
             Column {
                 DisplayToggleRow(
@@ -471,7 +484,7 @@ private fun DisplaySettingsContent(
 }
 
 @Composable
-private fun DisplayToggleRow(
+internal fun DisplayToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -481,7 +494,11 @@ private fun DisplayToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -493,7 +510,7 @@ private fun DisplayToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -513,6 +530,18 @@ private fun VoicesSettingsContent(
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
+    var availableMuazins by remember {
+        mutableStateOf(MuazinCatalog.regular.filter { it.isBundled }.map { it.id }.toSet())
+    }
+    LaunchedEffect(context, muazinRev) {
+        availableMuazins = withContext(Dispatchers.IO) {
+            MuazinCatalog.regular
+                .filter { MuazinCatalog.isAvailableOffline(context, it) }
+                .map { it.id }
+                .toSet()
+        }
+    }
+    var pendingDeleteMuazin by remember { mutableStateOf<MuazinInfo?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Pembaca Al-Qur'an (6 Qari)", style = MaterialTheme.typography.titleMedium)
@@ -524,26 +553,13 @@ private fun VoicesSettingsContent(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
-            Column {
-                QariCatalog.all.forEachIndexed { idx, qari ->
-                    val selected = qari.id == selectedQariId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .clickable { onSelectQari(qari.id) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = selected, onClick = { onSelectQari(qari.id) })
-                        Spacer(Modifier.width(8.dp))
-                        Text(qari.name, style = MaterialTheme.typography.bodyLarge)
-                    }
-                    if (idx < QariCatalog.all.lastIndex) HorizontalDivider(color = extra.divider)
-                }
-            }
+            QariRadioList(
+                selectedQariId = selectedQariId,
+                onSelectQari = onSelectQari,
+                showDividers = true,
+            )
         }
     }
 
@@ -557,33 +573,34 @@ private fun VoicesSettingsContent(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
             Column {
                 MuazinCatalog.regular.forEachIndexed { idx, muazin ->
-                    val available = remember(muazin.id, muazinRev) {
-                        MuazinCatalog.isAvailableOffline(context, muazin)
-                    }
+                    val available = muazin.id in availableMuazins
                     val progress = muazinProgress[muazin.id]
                     val selected = muazin.id == selectedRegularMuazinId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clickable(enabled = available) { onSelectRegularMuazin(muazin.id) }
+                            .clickable(enabled = available || progress == null) {
+                                if (available) onSelectRegularMuazin(muazin.id) else onDownloadMuazin(muazin)
+                            }
                             .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
                             selected = selected,
                             enabled = available,
-                            onClick = { onSelectRegularMuazin(muazin.id) },
+                            onClick = { if (available) onSelectRegularMuazin(muazin.id) },
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(muazin.name, style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 when {
+                                    progress != null && progress < 0f -> "Mengunduh..."
                                     progress != null -> "Mengunduh ${(progress * 100).toInt()}%"
                                     muazin.isBundled -> muazin.note
                                     available -> "Tersimpan offline"
@@ -599,11 +616,18 @@ private fun VoicesSettingsContent(
                                     onClick = { onCancelMuazinDownload(muazin) },
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(
-                                            progress = { progress },
-                                            modifier = Modifier.size(26.dp),
-                                            strokeWidth = 2.dp,
-                                        )
+                                        if (progress < 0f) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(26.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(
+                                                progress = { progress },
+                                                modifier = Modifier.size(26.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        }
                                         Icon(
                                             painterResource(R.drawable.ic_close),
                                             contentDescription = "Batalkan unduhan ${muazin.name}",
@@ -613,7 +637,7 @@ private fun VoicesSettingsContent(
                                     }
                                 }
                                 available -> IconButton(
-                                    onClick = { onDeleteMuazin(muazin) },
+                                    onClick = { pendingDeleteMuazin = muazin },
                                 ) {
                                     Icon(
                                         painterResource(R.drawable.ic_trash),
@@ -644,7 +668,7 @@ private fun VoicesSettingsContent(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
             Column {
                 MuazinCatalog.fajr.forEachIndexed { idx, muazin ->
@@ -673,59 +697,28 @@ private fun VoicesSettingsContent(
             }
         }
     }
-}
 
-@Composable
-private fun PermissionsSettingsContent() {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
-    var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
-    var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
-
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                notifGranted = hasNotificationPermission(context)
-                exactAllowed = PrayerScheduler.canScheduleExact(context)
-                batteryAllowed = isIgnoringBatteryOptimizations(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    val toDelete = pendingDeleteMuazin
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteMuazin = null },
+            title = { Text("Hapus rekaman adzan?") },
+            text = { Text("Rekaman ${toDelete.name} akan dihapus dari perangkat.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteMuazin = null
+                        onDeleteMuazin(toDelete)
+                    },
+                ) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteMuazin = null }) { Text("Batal") }
+            },
+        )
     }
-
-    val notifLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { notifGranted = it }
-
-    PermissionCard(
-        title = "Izin Notifikasi",
-        description = if (notifGranted) "Aktif" else "Wajib di Android 13+ agar pengingat sholat dan tombol Hentikan tampil.",
-        granted = notifGranted,
-        actionLabel = "Izinkan Notifikasi",
-        onAction = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        },
-    )
-
-    PermissionCard(
-        title = "Alarm Presisi",
-        description = if (exactAllowed) "Aktif" else "Wajib di Android 12+ agar waktu adzan tidak bergeser saat layar mati.",
-        granted = exactAllowed,
-        actionLabel = "Buka Setelan Alarm",
-        onAction = { openExactAlarmSettings(context) },
-    )
-
-    PermissionCard(
-        title = "Baterai Latar Belakang",
-        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan aplikasi berjalan di latar belakang agar sistem tidak menghentikan adzan dan audio.",
-        granted = batteryAllowed,
-        actionLabel = "Izinkan Baterai Tanpa Batas",
-        onAction = { openBatteryOptimizationSettings(context) },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -735,17 +728,19 @@ private fun AboutAndUpdateContent(
     autoCheckUpdate: Boolean,
     checkingUpdate: Boolean,
     updateStatus: String?,
+    updateIsError: Boolean,
     latestFoundUpdate: AvailableUpdate?,
     onShowPendingUpdate: () -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
 ) {
+    val extra = LocalExtraColors.current
     if (latestFoundUpdate != null) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -774,53 +769,64 @@ private fun AboutAndUpdateContent(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = CardShape,
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Cek update otomatis", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Setiap 6 jam saat aplikasi dibuka.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = autoCheckUpdate, onCheckedChange = onAutoCheckUpdateChange)
-            }
-            UpdateChannelSegmentedRow(
-                updateChannel = updateChannel,
-                onUpdateChannelChange = onUpdateChannelChange,
-                inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        Column {
+            DisplayToggleRow(
+                title = "Cek update otomatis",
+                subtitle = "Setiap 6 jam saat aplikasi dibuka.",
+                checked = autoCheckUpdate,
+                onCheckedChange = onAutoCheckUpdateChange,
             )
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                enabled = !checkingUpdate,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                onClick = onCheckUpdateNow,
+            Column(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(if (checkingUpdate) "Memeriksa..." else "Cek Update Sekarang")
-            }
-            if (updateStatus != null) {
-                Text(
-                    updateStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                UpdateChannelSegmentedRow(
+                    updateChannel = updateChannel,
+                    onUpdateChannelChange = onUpdateChannelChange,
+                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 )
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled = !checkingUpdate,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = onCheckUpdateNow,
+                ) {
+                    Text(if (checkingUpdate) "Memeriksa..." else "Cek Update Sekarang")
+                }
+                if (updateStatus != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (updateIsError) {
+                            Icon(
+                                painterResource(R.drawable.ic_warning),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Text(
+                            updateStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (updateIsError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
             }
         }
     }
 
-    val extra = LocalExtraColors.current
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = CardShape,
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -835,7 +841,7 @@ private fun AboutAndUpdateContent(
                 )
             }
             Text(
-                "Muhammad Rezky mengembangkan Mushafku tanpa iklan dan tanpa pelacak.",
+                "Aplikasi Al-Qur'an dan pengingat sholat tanpa iklan dan tanpa pelacak.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -884,18 +890,10 @@ private fun AboutAndUpdateContent(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape,
         ) {
-            val credits = listOf(
-                "Al-Qur'an, terjemahan, tafsir & 6 qari" to "Kemenag RI via EQuran.id API v2",
-                "Hadits harian" to "HR. Bukhari via fawazahmed0/hadith-api",
-                "Rekaman adzan" to "Archive.org (PD Mark 1.0): Nasser al Qatami, Majed al Hamathani, Ahmed al Imadi, Mokhtar Hadj Slimane, Misyari Rasyid Al-Afasi",
-                "Font Arab" to "Amiri (SIL OFL 1.1)",
-                "Jadwal sholat & kiblat" to "adhan2 (MIT)",
-                "Data kabupaten/kota" to "cahyadsn/wilayah (MIT, Kepmendagri 2025)",
-            )
             Column {
-                credits.forEachIndexed { idx, (label, value) ->
+                AppCredits.forEachIndexed { idx, (label, value) ->
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -911,7 +909,7 @@ private fun AboutAndUpdateContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (idx < credits.lastIndex) HorizontalDivider(color = extra.divider)
+                    if (idx < AppCredits.lastIndex) HorizontalDivider(color = extra.divider)
                 }
             }
         }

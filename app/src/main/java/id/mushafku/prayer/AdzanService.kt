@@ -21,7 +21,6 @@ import androidx.core.net.toUri
 import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.data.UserStore
-import id.mushafku.ui.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +32,8 @@ class AdzanService : Service() {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var lastStartId: Int = 0
     private var isStopping: Boolean = false
+    private var isPrepared: Boolean = false
+    private var pausedForFocus: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,39 +54,58 @@ class AdzanService : Service() {
             }
         }
         if (fgStarted.isFailure) {
-            showNormalReminder(this, slot)
+            if (!isTest) showAdzanNotification(this, slot)
             stopSelf(lastStartId)
             return START_NOT_STICKY
         }
 
         isStopping = false
+        pausedForFocus = false
         mainHandler.removeCallbacksAndMessages(null)
         _activeLabel.value = if (isTest) "Uji Adzan ${slot.label}" else "Waktu ${slot.label}"
         _isRunning.value = true
         QuranPlaybackService.pauseIfPlaying()
         acquireWakeLock()
-        requestAlarmFocus()
+        if (!requestAlarmFocus()) {
+            showNormalReminder(this, slot)
+            stopAndCleanup()
+            return START_NOT_STICKY
+        }
         playSelectedAdzan(slot)
         return START_NOT_STICKY
     }
 
-    private fun requestAlarmFocus() {
-        val am = getSystemService(AudioManager::class.java) ?: return
+    private fun requestAlarmFocus(): Boolean {
+        val am = getSystemService(AudioManager::class.java) ?: return true
         abandonAlarmFocus()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(alarmAudioAttributes())
             .setOnAudioFocusChangeListener({ focusChange ->
-                if (!isStopping && (
-                        focusChange == AudioManager.AUDIOFOCUS_LOSS ||
-                            focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                        )
-                ) {
-                    stopAndCleanup()
+                if (isStopping) return@setOnAudioFocusChangeListener
+                when (focusChange) {
+                    AudioManager.AUDIOFOCUS_LOSS -> stopAndCleanup()
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        pausedForFocus = true
+                        mediaPlayer?.let { mp ->
+                            if (isPrepared && runCatching { mp.isPlaying }.getOrDefault(false)) {
+                                runCatching { mp.pause() }
+                            }
+                        }
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        pausedForFocus = false
+                        mediaPlayer?.let { mp ->
+                            if (isPrepared && runCatching { !mp.isPlaying }.getOrDefault(false)) {
+                                runCatching { mp.start() }
+                            }
+                        }
+                    }
                 }
             }, mainHandler)
             .build()
         audioFocusRequest = req
-        runCatching { am.requestAudioFocus(req) }
+        val result = runCatching { am.requestAudioFocus(req) }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        return result != AudioManager.AUDIOFOCUS_REQUEST_FAILED
     }
 
     private fun abandonAlarmFocus() {
@@ -107,39 +127,47 @@ class AdzanService : Service() {
 
     private fun playSelectedAdzan(slot: PrayerSlot) {
         val store = UserStore(this)
-        if (slot.isFajr && store.selectedFajrMuazinId == MuazinCatalog.DEFAULT_FAJR_ID) {
+        val fajrChoice = MuazinCatalog.fajrById(store.selectedFajrMuazinId)
+        if (slot.isFajr && fajrChoice.id == MuazinCatalog.DEFAULT_FAJR_ID) {
             playRawAdzan(R.raw.adzan_fajr)
             return
         }
-        val regularId = store.selectedRegularMuazinId
-        val localFile = MuazinCatalog.localFile(this, regularId)
-        if (regularId != MuazinCatalog.DEFAULT_REGULAR_ID && localFile.isFile && localFile.length() > 0L) {
-            playFileAdzan(localFile.absolutePath)
+        val regularInfo = MuazinCatalog.regularById(store.selectedRegularMuazinId)
+        if (regularInfo.id != MuazinCatalog.DEFAULT_REGULAR_ID && MuazinCatalog.isAvailableOffline(this, regularInfo)) {
+            playFileAdzan(MuazinCatalog.localFile(this, regularInfo.id).absolutePath)
         } else {
             playRawAdzan(R.raw.adzan_regular)
         }
     }
 
+    private val prepareWatchdog = Runnable {
+        if (!isStopping) stopAndCleanup()
+    }
+
     private fun playFileAdzan(path: String) {
         if (isStopping) return
         releasePlayer()
+        val player = MediaPlayer()
+        mediaPlayer = player
         runCatching {
-            val player = MediaPlayer().apply {
-                setAudioAttributes(alarmAudioAttributes())
-                setDataSource(path)
-                setOnPreparedListener { mp ->
-                    if (!isStopping) mp.start() else stopAndCleanup()
-                }
-                setOnCompletionListener { stopAndCleanup() }
-                setOnErrorListener { _, _, _ ->
-                    // Defer fallback so we do not release the MediaPlayer dispatching this callback.
-                    mainHandler.post { if (!isStopping) playRawAdzan(R.raw.adzan_regular) }
-                    true
-                }
-                prepareAsync()
+            player.setAudioAttributes(alarmAudioAttributes())
+            player.setDataSource(path)
+            player.setOnPreparedListener { mp ->
+                mainHandler.removeCallbacks(prepareWatchdog)
+                if (isStopping || mediaPlayer !== mp) return@setOnPreparedListener
+                isPrepared = true
+                if (!pausedForFocus) mp.start()
             }
-            mediaPlayer = player
+            player.setOnCompletionListener { stopAndCleanup() }
+            player.setOnErrorListener { _, _, _ ->
+                // Defer fallback so we do not release the MediaPlayer dispatching this callback.
+                mainHandler.post { if (!isStopping) playRawAdzan(R.raw.adzan_regular) }
+                true
+            }
+            mainHandler.postDelayed(prepareWatchdog, PREPARE_TIMEOUT_MS)
+            player.prepareAsync()
         }.onFailure {
+            releasePlayer()
             if (!isStopping) playRawAdzan(R.raw.adzan_regular)
         }
     }
@@ -147,23 +175,26 @@ class AdzanService : Service() {
     private fun playRawAdzan(rawResId: Int) {
         if (isStopping) return
         releasePlayer()
+        val player = MediaPlayer()
+        mediaPlayer = player
         runCatching {
-            val player = MediaPlayer().apply {
-                setAudioAttributes(alarmAudioAttributes())
-                resources.openRawResourceFd(rawResId).use { afd ->
-                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                }
-                setOnPreparedListener { mp ->
-                    if (!isStopping) mp.start() else stopAndCleanup()
-                }
-                setOnCompletionListener { stopAndCleanup() }
-                setOnErrorListener { _, _, _ ->
-                    stopAndCleanup()
-                    true
-                }
-                prepareAsync()
+            player.setAudioAttributes(alarmAudioAttributes())
+            resources.openRawResourceFd(rawResId).use { afd ->
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             }
-            mediaPlayer = player
+            player.setOnPreparedListener { mp ->
+                mainHandler.removeCallbacks(prepareWatchdog)
+                if (isStopping || mediaPlayer !== mp) return@setOnPreparedListener
+                isPrepared = true
+                if (!pausedForFocus) mp.start()
+            }
+            player.setOnCompletionListener { stopAndCleanup() }
+            player.setOnErrorListener { _, _, _ ->
+                stopAndCleanup()
+                true
+            }
+            mainHandler.postDelayed(prepareWatchdog, PREPARE_TIMEOUT_MS)
+            player.prepareAsync()
         }.onFailure {
             stopAndCleanup()
         }
@@ -185,7 +216,7 @@ class AdzanService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
-            .setContentIntent(openAppIntent())
+            .setContentIntent(PrayerScheduler.mainActivityPendingIntent(this, 2001))
             .addAction(
                 R.drawable.ic_close,
                 getString(R.string.action_stop_adzan),
@@ -193,17 +224,9 @@ class AdzanService : Service() {
             )
             .build()
 
-    private fun openAppIntent(): PendingIntent =
-        PendingIntent.getActivity(
-            this,
-            2001,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
     private fun releasePlayer() {
+        mainHandler.removeCallbacks(prepareWatchdog)
+        isPrepared = false
         mediaPlayer?.run {
             runCatching { if (isPlaying) stop() }
             runCatching { release() }
@@ -236,11 +259,14 @@ class AdzanService : Service() {
     companion object {
         const val CHANNEL_ID = "adzan_alarm"
         const val REMINDER_CHANNEL_ID = "prayer_reminder"
-        const val NOTIF_ADZAN_REGULAR_CHANNEL_ID = "prayer_notif_adzan_regular_v1"
-        const val NOTIF_ADZAN_FAJR_CHANNEL_ID = "prayer_notif_adzan_fajr_v1"
+        private const val LEGACY_NOTIF_ADZAN_REGULAR_ID = "prayer_notif_adzan_regular_v1"
+        private const val LEGACY_NOTIF_ADZAN_FAJR_ID = "prayer_notif_adzan_fajr_v1"
+        const val NOTIF_ADZAN_REGULAR_CHANNEL_ID = "prayer_notif_adzan_regular_v2"
+        const val NOTIF_ADZAN_FAJR_CHANNEL_ID = "prayer_notif_adzan_fajr_v2"
         const val NOTIF_ID = 4101
         const val REMINDER_NOTIF_ID_BASE = 4200
         const val EXTRA_IS_TEST = "is_test"
+        private const val PREPARE_TIMEOUT_MS = 15_000L
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -248,13 +274,15 @@ class AdzanService : Service() {
         private val _activeLabel = MutableStateFlow<String?>(null)
         val activeLabel: StateFlow<String?> = _activeLabel.asStateFlow()
 
-        fun startTest(context: Context, slot: PrayerSlot) {
+        fun startTest(context: Context, slot: PrayerSlot): Boolean {
             val intent = Intent(context, AdzanService::class.java).apply {
                 action = PrayerScheduler.ACTION_TRIGGER_ADZAN
                 putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slot.key)
                 putExtra(EXTRA_IS_TEST, true)
             }
-            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            return runCatching {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            }.isSuccess
         }
 
         fun stop(context: Context) {
@@ -263,57 +291,52 @@ class AdzanService : Service() {
 
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    context.getString(R.string.notif_channel_adzan),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply {
-                    description = context.getString(R.string.notif_channel_adzan_desc)
-                    // Audio is played by AdzanService via USAGE_ALARM so it can be dismissed cleanly.
-                    setSound(null, null)
-                    enableVibration(true)
-                }
-                nm.createNotificationChannel(channel)
+            nm.deleteNotificationChannel(LEGACY_NOTIF_ADZAN_REGULAR_ID)
+            nm.deleteNotificationChannel(LEGACY_NOTIF_ADZAN_FAJR_ID)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.notif_channel_adzan),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notif_channel_adzan_desc)
+                // Audio is played by AdzanService via USAGE_ALARM so it can be dismissed cleanly.
+                setSound(null, null)
+                enableVibration(true)
             }
-            if (nm.getNotificationChannel(REMINDER_CHANNEL_ID) == null) {
-                val reminder = NotificationChannel(
-                    REMINDER_CHANNEL_ID,
-                    context.getString(R.string.notif_channel_reminder),
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ).apply {
-                    description = context.getString(R.string.notif_channel_reminder_desc)
-                }
-                nm.createNotificationChannel(reminder)
+            nm.createNotificationChannel(channel)
+            val reminder = NotificationChannel(
+                REMINDER_CHANNEL_ID,
+                context.getString(R.string.notif_channel_reminder),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.notif_channel_reminder_desc)
             }
+            nm.createNotificationChannel(reminder)
             val notifSoundAttrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
-            if (nm.getNotificationChannel(NOTIF_ADZAN_REGULAR_CHANNEL_ID) == null) {
-                val ch = NotificationChannel(
-                    NOTIF_ADZAN_REGULAR_CHANNEL_ID,
-                    context.getString(R.string.notif_channel_adzan_notif_regular),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply {
-                    description = context.getString(R.string.notif_channel_adzan_notif_desc)
-                    setSound("android.resource://${context.packageName}/${R.raw.adzan_regular}".toUri(), notifSoundAttrs)
-                    enableVibration(true)
-                }
-                nm.createNotificationChannel(ch)
+            val regularSound = NotificationChannel(
+                NOTIF_ADZAN_REGULAR_CHANNEL_ID,
+                context.getString(R.string.notif_channel_adzan_notif_regular),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notif_channel_adzan_notif_desc)
+                // Use resource name rather than numeric R.raw ID so aapt2 ID shifts never mute notifications.
+                setSound("android.resource://${context.packageName}/raw/adzan_regular".toUri(), notifSoundAttrs)
+                enableVibration(true)
             }
-            if (nm.getNotificationChannel(NOTIF_ADZAN_FAJR_CHANNEL_ID) == null) {
-                val ch = NotificationChannel(
-                    NOTIF_ADZAN_FAJR_CHANNEL_ID,
-                    context.getString(R.string.notif_channel_adzan_notif_fajr),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply {
-                    description = context.getString(R.string.notif_channel_adzan_notif_desc)
-                    setSound("android.resource://${context.packageName}/${R.raw.adzan_fajr}".toUri(), notifSoundAttrs)
-                    enableVibration(true)
-                }
-                nm.createNotificationChannel(ch)
+            nm.createNotificationChannel(regularSound)
+            val fajrSound = NotificationChannel(
+                NOTIF_ADZAN_FAJR_CHANNEL_ID,
+                context.getString(R.string.notif_channel_adzan_notif_fajr),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notif_channel_adzan_notif_desc)
+                setSound("android.resource://${context.packageName}/raw/adzan_fajr".toUri(), notifSoundAttrs)
+                enableVibration(true)
             }
+            nm.createNotificationChannel(fajrSound)
         }
 
         fun showImsakReminder(context: Context) =
@@ -330,7 +353,7 @@ class AdzanService : Service() {
 
         fun showAdzanNotification(context: Context, slot: PrayerSlot) {
             val useFajr = slot.isFajr &&
-                UserStore(context).selectedFajrMuazinId == MuazinCatalog.DEFAULT_FAJR_ID
+                MuazinCatalog.fajrById(UserStore(context).selectedFajrMuazinId).id == MuazinCatalog.DEFAULT_FAJR_ID
             val channelId = if (useFajr) NOTIF_ADZAN_FAJR_CHANNEL_ID else NOTIF_ADZAN_REGULAR_CHANNEL_ID
             postReminder(
                 context,
@@ -352,13 +375,9 @@ class AdzanService : Service() {
         ) {
             ensureChannel(context)
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            val openApp = PendingIntent.getActivity(
+            val openApp = PrayerScheduler.mainActivityPendingIntent(
                 context,
                 2003 + (notifId - REMINDER_NOTIF_ID_BASE).coerceAtLeast(0),
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notif = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_mosque_dome)

@@ -7,17 +7,15 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import id.mushafku.R
 import id.mushafku.data.AppJson
 import id.mushafku.data.DailyQuote
 import id.mushafku.data.UserStore
-import id.mushafku.ui.MainActivity
-import java.time.Instant
-import java.time.ZoneId
 
 class PrayerWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -32,9 +30,27 @@ class PrayerWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        val (views, nextBoundaryMs) = buildViewsAndNextBoundary(context)
-        appWidgetIds.forEach { id -> appWidgetManager.updateAppWidget(id, views) }
-        scheduleNextRefresh(context, nextBoundaryMs)
+        var nextBoundaryMs = 0L
+        appWidgetIds.forEach { id ->
+            val minHeightDp = appWidgetManager.getAppWidgetOptions(id)
+                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            val (views, boundary) = buildViewsAndNextBoundary(context, minHeightDp)
+            nextBoundaryMs = boundary
+            appWidgetManager.updateAppWidget(id, views)
+        }
+        if (nextBoundaryMs > 0L) scheduleNextRefresh(context, nextBoundaryMs)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val minHeightDp = newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        val (views, _) = buildViewsAndNextBoundary(context, minHeightDp)
+        appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 
     override fun onDisabled(context: Context) {
@@ -45,6 +61,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_WIDGET_REFRESH = "id.mushafku.action.WIDGET_REFRESH"
         private const val MAX_WIDGET_HADITH_CHARS = 130
+        private const val MIN_HEIGHT_FOR_QUOTE_DP = 135
 
         /**
          * Selects a short daily hadith so 2-line widget text stays complete without mid-sentence truncation.
@@ -60,9 +77,15 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, PrayerWidgetProvider::class.java))
             if (ids.isEmpty()) return
-            val (views, nextBoundaryMs) = buildViewsAndNextBoundary(context)
-            ids.forEach { id -> manager.updateAppWidget(id, views) }
-            scheduleNextRefresh(context, nextBoundaryMs)
+            var nextBoundaryMs = 0L
+            ids.forEach { id ->
+                val minHeightDp = manager.getAppWidgetOptions(id)
+                    .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+                val (views, boundary) = buildViewsAndNextBoundary(context, minHeightDp)
+                nextBoundaryMs = boundary
+                manager.updateAppWidget(id, views)
+            }
+            if (nextBoundaryMs > 0L) scheduleNextRefresh(context, nextBoundaryMs)
         }
 
         private fun scheduleNextRefresh(context: Context, triggerAtMs: Long) {
@@ -82,40 +105,34 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             )
 
         @Volatile
-        private var cachedQuotes: List<DailyQuote>? = null
+        private var cachedHadiths: List<DailyQuote>? = null
 
         private fun loadDailyHadith(context: Context, epochDay: Long): DailyQuote? =
             runCatching {
-                val quotes = cachedQuotes ?: run {
+                val hadiths = cachedHadiths ?: run {
                     val raw = context.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
-                    AppJson.decodeFromString<List<DailyQuote>>(raw).also { cachedQuotes = it }
+                    AppJson.decodeFromString<List<DailyQuote>>(raw)
+                        .filter { it.kind == "hadits" }
+                        .also { cachedHadiths = it }
                 }
-                pickDailyHadith(quotes, epochDay)
+                pickDailyHadith(hadiths, epochDay)
             }.getOrNull()
 
-        private fun buildViewsAndNextBoundary(context: Context): Pair<RemoteViews, Long> {
+        private fun buildViewsAndNextBoundary(context: Context, minHeightDp: Int): Pair<RemoteViews, Long> {
             val store = UserStore(context)
             val location = store.savedLocation
             val offsetMin = store.prayerOffsetMinutes
             val now = System.currentTimeMillis()
-            val zoneId = runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
-            val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
+            val zoneId = location.resolveZoneId()
+            val today = java.time.Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
             val schedule = PrayerCalculator.calculate(location, today, offsetMin)
             val next = PrayerCalculator.nextPrayer(location, now, offsetMin)
             val nextMidnightMs = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             val nextRefreshMs = minOf(next.epochMillis, nextMidnightMs)
             val hijri = IslamicCalendar.toHijri(today)
             val hadith = loadDailyHadith(context, today.toEpochDay())
-
-            val launchIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val pending = PendingIntent.getActivity(
-                context,
-                3001,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+            val showQuote = hadith != null && (minHeightDp <= 0 || minHeightDp >= MIN_HEIGHT_FOR_QUOTE_DP)
+            val pending = PrayerScheduler.mainActivityPendingIntent(context, 3001)
 
             val slots = listOf(
                 Triple(PrayerSlot.SUBUH, R.id.col_subuh, R.id.lbl_subuh to R.id.time_subuh),
@@ -148,14 +165,14 @@ class PrayerWidgetProvider : AppWidgetProvider() {
                             setColorStateList(lblId, "setTextColor", R.color.widget_accent_text)
                             setColorStateList(timeId, "setTextColor", R.color.widget_accent_text)
                         } else {
-                            val accentText = ContextCompat.getColor(context, R.color.widget_accent_text)
-                            setTextColor(lblId, accentText)
-                            setTextColor(timeId, accentText)
+                            // Matches fixed #1F5E4B drawable/widget_chip_bg on API 26-30 so theme flips keep 7.61:1 contrast.
+                            setTextColor(lblId, Color.WHITE)
+                            setTextColor(timeId, Color.WHITE)
                         }
                     }
                 }
 
-                if (hadith != null) {
+                if (showQuote && hadith != null) {
                     setViewVisibility(R.id.widget_divider, View.VISIBLE)
                     setViewVisibility(R.id.widget_quote, View.VISIBLE)
                     setViewVisibility(R.id.widget_quote_source, View.VISIBLE)

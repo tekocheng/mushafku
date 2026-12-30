@@ -22,9 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,22 +35,22 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -57,9 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.size
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.mushafku.R
 import id.mushafku.data.CityPreset
 import id.mushafku.data.SavedLocation
@@ -68,12 +70,15 @@ import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
+import id.mushafku.ui.theme.CardShape
 import id.mushafku.ui.theme.LocalExtraColors
 import kotlinx.coroutines.delay
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val IdPrayerDateFmt: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID"))
 
 private enum class PrayerViewMode(val label: String) {
     TODAY("Hari Ini"),
@@ -99,36 +104,30 @@ fun PrayerScreen(
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val extra = LocalExtraColors.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var resumeTick by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
     var modePickerSlot by remember { mutableStateOf<PrayerSlot?>(null) }
     var pendingNotifAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var gpsLoading by remember { mutableStateOf(false) }
     var canExact by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
-    var isResumed by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    var isResumed by remember { mutableStateOf(true) }
+    var viewModeName by rememberSaveable { mutableStateOf(PrayerViewMode.TODAY.name) }
+    val viewMode = remember(viewModeName) {
+        PrayerViewMode.entries.firstOrNull { it.name == viewModeName } ?: PrayerViewMode.TODAY
     }
 
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    isResumed = true
-                    canExact = PrayerScheduler.canScheduleExact(context)
-                    nowMillis = System.currentTimeMillis()
-                }
-                Lifecycle.Event.ON_PAUSE -> isResumed = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleResumeEffect(context) {
+        isResumed = true
+        canExact = PrayerScheduler.canScheduleExact(context)
+        nowMillis = System.currentTimeMillis()
+        resumeTick++
+        onPauseOrDispose { isResumed = false }
     }
 
-    LaunchedEffect(isActive, isResumed) {
-        if (!isActive || !isResumed) return@LaunchedEffect
+    LaunchedEffect(isActive, isResumed, viewMode) {
+        if (!isActive || !isResumed || viewMode != PrayerViewMode.TODAY) return@LaunchedEffect
         while (true) {
             nowMillis = System.currentTimeMillis()
             delay(1_000L)
@@ -168,23 +167,23 @@ fun PrayerScreen(
         }
     }
 
-    val zoneId = remember(location.tz) {
-        runCatching { ZoneId.of(location.tz) }.getOrDefault(ZoneId.systemDefault())
-    }
+    val zoneId = remember(location.tz) { location.resolveZoneId() }
     val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
     val schedule = remember(location.lat, location.lon, location.tz, today, offsetMinutes) {
         PrayerCalculator.calculate(location, today, offsetMinutes)
     }
-    val next = remember(location.lat, location.lon, location.tz, nowMillis / 60_000L, offsetMinutes) {
-        PrayerCalculator.nextPrayer(location, nowMillis, offsetMinutes)
+    var next by remember(location.lat, location.lon, location.tz, today, offsetMinutes, resumeTick) {
+        mutableStateOf(PrayerCalculator.nextPrayer(location, nowMillis, offsetMinutes))
     }
-    val dateLabel = remember(today) {
-        today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID")))
+    LaunchedEffect(nowMillis, next.epochMillis) {
+        if (nowMillis >= next.epochMillis) {
+            next = PrayerCalculator.nextPrayer(location, nowMillis, offsetMinutes)
+        }
     }
+    val dateLabel = remember(today) { today.format(IdPrayerDateFmt) }
     val todayHijri = remember(today) { IslamicCalendar.toHijri(today) }
-    var viewMode by remember { mutableStateOf(PrayerViewMode.TODAY) }
-    var ramadhanYear by remember { mutableIntStateOf(IslamicCalendar.ramadhanYearFor(today)) }
-    var calendarYear by remember { mutableIntStateOf(todayHijri?.year ?: IslamicCalendar.ramadhanYearFor(today)) }
+    var ramadhanYear by rememberSaveable { mutableIntStateOf(IslamicCalendar.ramadhanYearFor(today)) }
+    var calendarYear by rememberSaveable { mutableIntStateOf(todayHijri?.year ?: IslamicCalendar.ramadhanYearFor(today)) }
 
     Column(
         modifier = Modifier
@@ -204,7 +203,7 @@ fun PrayerScreen(
             modes.forEachIndexed { index, mode ->
                 SegmentedButton(
                     selected = viewMode == mode,
-                    onClick = { viewMode = mode },
+                    onClick = { viewModeName = mode.name },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
                     colors = segmentedButtonColors(),
                     icon = {},
@@ -212,8 +211,7 @@ fun PrayerScreen(
                         Text(
                             mode.label,
                             style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
@@ -240,7 +238,7 @@ fun PrayerScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,6 +266,7 @@ fun PrayerScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         modifier = Modifier.weight(1f),
+                        enabled = !gpsLoading,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         onClick = {
                             val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -303,7 +302,7 @@ fun PrayerScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.primaryContainer,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -366,13 +365,18 @@ fun PrayerScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Column {
                 PrayerSlot.entries.forEachIndexed { idx, slot ->
                     val timeText = schedule.formatTime(schedule.prayers.getValue(slot))
                     val isNext = next.slot == slot
                     val mode = alarmModes[slot] ?: PrayerAlertMode.OFF
+                    val modeDesc = if (mode == PrayerAlertMode.NOTIF_ADZAN && usingCustomRegularMuazin) {
+                        "${mode.description}. Muazin unduhan hanya untuk Alarm adzan."
+                    } else {
+                        mode.description
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -405,11 +409,12 @@ fun PrayerScreen(
                                 fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal,
                             )
                             Text(
-                                mode.description,
+                                modeDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 timeText,
@@ -443,25 +448,26 @@ fun PrayerScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
+            shape = CardShape,
         ) {
             Column {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Koreksi jadwal (ihtiyat)", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Geser semua waktu jika beda dengan masjid lokal.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Koreksi jadwal (ihtiyat)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Geser semua waktu jika beda dengan masjid lokal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         TextButton(
                             enabled = offsetMinutes > PrayerCalculator.MIN_OFFSET_MIN,
                             modifier = Modifier.semantics { contentDescription = "Kurangi koreksi 1 menit" },
@@ -470,7 +476,7 @@ fun PrayerScreen(
                             Text("−")
                         }
                         Text(
-                            if (offsetMinutes > 0) "+$offsetMinutes m" else "$offsetMinutes m",
+                            if (offsetMinutes > 0) "+$offsetMinutes mnt" else "$offsetMinutes mnt",
                             style = TextStyle(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
@@ -488,32 +494,18 @@ fun PrayerScreen(
                     }
                 }
                 HorizontalDivider(color = extra.divider)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Pengingat Imsak", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Notifikasi 10 menit sebelum Subuh (${schedule.formatTime(schedule.imsakMillis)}).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = imsakReminderEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled) {
-                                runWithNotifPermission { onImsakReminderChange(true) }
-                            } else {
-                                onImsakReminderChange(false)
-                            }
-                        },
-                    )
-                }
+                DisplayToggleRow(
+                    title = "Pengingat Imsak",
+                    subtitle = "Notifikasi 10 menit sebelum Subuh (${schedule.formatTime(schedule.imsakMillis)}).",
+                    checked = imsakReminderEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) {
+                            runWithNotifPermission { onImsakReminderChange(true) }
+                        } else {
+                            onImsakReminderChange(false)
+                        }
+                    },
+                )
             }
         }
             }
@@ -536,19 +528,23 @@ fun PrayerScreen(
             onDismissRequest = { modePickerSlot = null },
             title = { Text("Pengingat ${activeSlot.label}") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     PrayerAlertMode.entries.forEach { option ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
-                                .clickable { selectMode(option) }
+                                .selectable(
+                                    selected = option == currentMode,
+                                    role = Role.RadioButton,
+                                    onClick = { selectMode(option) },
+                                )
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
                                 selected = option == currentMode,
-                                onClick = { selectMode(option) },
+                                onClick = null,
                             )
                             Spacer(Modifier.width(8.dp))
                             Column {
@@ -607,21 +603,45 @@ fun CityPickerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Cari kabupaten, kota, atau provinsi") },
+                    trailingIcon = if (search.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { search = "" }) {
+                                Icon(
+                                    painterResource(R.drawable.ic_close),
+                                    contentDescription = "Hapus pencarian",
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
                 Spacer(Modifier.height(8.dp))
-                if (filtered.isEmpty()) {
-                    Text(
+                when {
+                    cities.isEmpty() -> Row(
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            "Memuat daftar wilayah...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    filtered.isEmpty() -> Text(
                         "Wilayah tidak ditemukan.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
-                } else {
-                    LazyColumn {
+                    else -> LazyColumn {
                         items(filtered, key = { "${it.name}-${it.province}" }) { city ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clickable { onSelectCity(city) }
                                     .padding(vertical = 10.dp),
                             ) {

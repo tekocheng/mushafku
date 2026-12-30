@@ -74,8 +74,8 @@
             android:orientation="vertical"
             android:paddingTop="6dp"
             android:paddingBottom="6dp">
-            <TextView android:id="@+id/lbl_subuh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/prayer_subuh" android:textColor="@color/widget_muted" android:textSize="11sp" />
-            <TextView android:id="@+id/time_subuh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/lbl_subuh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/prayer_subuh" android:textColor="@color/widget_muted" android:textSize="11sp" />
+            <TextView android:id="@+id/time_subuh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -87,8 +87,8 @@
             android:orientation="vertical"
             android:paddingTop="6dp"
             android:paddingBottom="6dp">
-            <TextView android:id="@+id/lbl_dzuhur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/prayer_dzuhur" android:textColor="@color/widget_muted" android:textSize="11sp" />
-            <TextView android:id="@+id/time_dzuhur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/lbl_dzuhur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/prayer_dzuhur" android:textColor="@color/widget_muted" android:textSize="11sp" />
+            <TextView android:id="@+id/time_dzuhur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -100,8 +100,8 @@
             android:orientation="vertical"
             android:paddingTop="6dp"
             android:paddingBottom="6dp">
-            <TextView android:id="@+id/lbl_ashar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/prayer_ashar" android:textColor="@color/widget_muted" android:textSize="11sp" />
-            <TextView android:id="@+id/time_ashar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/lbl_ashar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/prayer_ashar" android:textColor="@color/widget_muted" android:textSize="11sp" />
+            <TextView android:id="@+id/time_ashar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -113,8 +113,8 @@
             android:orientation="vertical"
             android:paddingTop="6dp"
             android:paddingBottom="6dp">
-            <TextView android:id="@+id/lbl_maghrib" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/prayer_maghrib" android:textColor="@color/widget_muted" android:textSize="11sp" />
-            <TextView android:id="@+id/time_maghrib" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/lbl_maghrib" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/prayer_maghrib" android:textColor="@color/widget_muted" android:textSize="11sp" />
+            <TextView android:id="@+id/time_maghrib" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -126,8 +126,8 @@
             android:orientation="vertical"
             android:paddingTop="6dp"
             android:paddingBottom="6dp">
-            <TextView android:id="@+id/lbl_isya" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/prayer_isya" android:textColor="@color/widget_muted" android:textSize="11sp" />
-            <TextView android:id="@+id/time_isya" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
+            <TextView android:id="@+id/lbl_isya" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/prayer_isya" android:textColor="@color/widget_muted" android:textSize="11sp" />
+            <TextView android:id="@+id/time_isya" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="@string/widget_time_placeholder" android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 

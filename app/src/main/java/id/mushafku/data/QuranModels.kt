@@ -1,6 +1,7 @@
 package id.mushafku.data
 
 import kotlinx.serialization.Serializable
+import java.time.ZoneId
 
 @Serializable
 data class SurahSummary(
@@ -21,7 +22,6 @@ data class SurahDetail(
     val jumlahAyat: Int,
     val tempatTurun: String,
     val arti: String,
-    val deskripsi: String,
     val audioFull: Map<String, String> = emptyMap(),
     val ayat: List<AyatItem>,
 )
@@ -65,6 +65,9 @@ data class SavedLocation(
 ) {
     fun shortLabel(): String =
         if (isGps) "Lokasi GPS" else label.substringBefore(',').trim()
+
+    fun resolveZoneId(): ZoneId =
+        runCatching { ZoneId.of(tz) }.getOrDefault(ZoneId.systemDefault())
 }
 
 @Serializable
@@ -73,8 +76,9 @@ data class BookmarkEntry(
     val surahName: String,
     val ayat: Int,
     val previewArab: String,
-    val savedAtMillis: Long,
 )
+
+fun normalizeKemenagArabic(text: String): String = text.replace('\u08D6', 'ع')
 
 @Serializable
 data class DailyQuote(
