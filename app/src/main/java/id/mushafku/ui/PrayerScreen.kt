@@ -338,54 +338,68 @@ fun PrayerScreen(
     }
 
     if (showCityDialog) {
-        var search by remember { mutableStateOf("") }
-        val filtered = remember(cities, search) {
-            val q = search.trim().lowercase()
-            if (q.isEmpty()) cities else cities.filter {
-                it.name.lowercase().contains(q) || it.province.lowercase().contains(q)
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { showCityDialog = false },
-            title = { Text("Pilih Kota") },
-            text = {
-                Column(modifier = Modifier.heightIn(max = 380.dp)) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Cari kota atau provinsi") },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn {
-                        items(filtered, key = { "${it.name}-${it.province}" }) { city ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onSelectCity(city)
-                                        showCityDialog = false
-                                    }
-                                    .padding(vertical = 10.dp),
-                            ) {
-                                Text(city.name, style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "${city.province} · ${city.tz}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            HorizontalDivider(color = extra.divider)
-                        }
-                    }
-                }
+        CityPickerDialog(
+            cities = cities,
+            onSelectCity = { city ->
+                onSelectCity(city)
+                showCityDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { showCityDialog = false }) { Text("Tutup") }
-            },
+            onDismiss = { showCityDialog = false },
         )
     }
+}
+
+@Composable
+fun CityPickerDialog(
+    cities: List<CityPreset>,
+    onSelectCity: (CityPreset) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val extra = LocalExtraColors.current
+    var search by remember { mutableStateOf("") }
+    val filtered = remember(cities, search) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) cities else cities.filter {
+            it.name.lowercase().contains(q) || it.province.lowercase().contains(q)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pilih Kota") },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 380.dp)) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Cari kota atau provinsi") },
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn {
+                    items(filtered, key = { "${it.name}-${it.province}" }) { city ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectCity(city) }
+                                .padding(vertical = 10.dp),
+                        ) {
+                            Text(city.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "${city.province} · ${city.tz}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HorizontalDivider(color = extra.divider)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Tutup") }
+        },
+    )
 }
 
 private fun formatCountdown(remainingMillis: Long): String {

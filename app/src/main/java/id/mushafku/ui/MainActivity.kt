@@ -77,6 +77,7 @@ import id.mushafku.data.UserStore
 import java.io.File
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.PrayerScheduler
+import id.mushafku.prayer.PrayerSlot
 import id.mushafku.ui.theme.MushafkuTheme
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -157,6 +158,7 @@ private fun MushafkuApp(
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
     var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    var setupCompleted by remember { mutableStateOf(store.setupCompleted) }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
@@ -244,8 +246,8 @@ private fun MushafkuApp(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (autoCheckUpdate) {
+    LaunchedEffect(setupCompleted) {
+        if (setupCompleted && autoCheckUpdate) {
             val elapsed = System.currentTimeMillis() - store.lastUpdateCheckMillis
             if (elapsed >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
                 runUpdateCheck(manual = false)
@@ -352,7 +354,7 @@ private fun MushafkuApp(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (currentSurahTarget == null) {
+            if (setupCompleted && currentSurahTarget == null) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp,
@@ -386,7 +388,58 @@ private fun MushafkuApp(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (currentSurahTarget != null) {
+            if (!setupCompleted) {
+                SetupWizardScreen(
+                    themeMode = themeMode,
+                    updateChannel = updateChannel,
+                    location = savedLocation,
+                    cities = cities,
+                    enabledAlarms = enabledAlarms,
+                    alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
+                    selectedQariId = selectedQariId,
+                    downloader = downloader,
+                    audioRevision = audioRevision,
+                    playback = playback,
+                    downloadProgress = downloadProgress["$selectedQariId:1"],
+                    onThemeChange = onThemeChange,
+                    onUpdateChannelChange = { ch ->
+                        updateChannel = ch
+                        store.updateChannel = ch
+                        store.dismissedUpdateTag = null
+                        updateStatus = null
+                    },
+                    onSelectCity = { city ->
+                        updateLocation(
+                            SavedLocation(
+                                label = "${city.name}, ${city.province}",
+                                lat = city.lat,
+                                lon = city.lon,
+                                tz = city.tz,
+                                isGps = false,
+                            ),
+                        )
+                    },
+                    onRequestGps = { onDone -> fetchGpsLocation(onDone) },
+                    onSetAllAlarms = { enabled ->
+                        val updated = if (enabled) PrayerSlot.entries.map { it.key }.toSet() else emptySet()
+                        enabledAlarms = updated
+                        store.enabledAlarms = updated
+                        PrayerScheduler.rescheduleAll(context)
+                    },
+                    onSelectQari = { id ->
+                        selectedQariId = id
+                        store.selectedQariId = id
+                    },
+                    onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
+                    onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
+                    onFinish = {
+                        store.setupCompleted = true
+                        setupCompleted = true
+                        if (enabledAlarms.isNotEmpty()) PrayerScheduler.rescheduleAll(context)
+                    },
+                    onMessage = ::showMessage,
+                )
+            } else if (currentSurahTarget != null) {
                 val summary = surahIndex.firstOrNull { it.nomor == currentSurahTarget.first }
                 SurahReaderScreen(
                     surahNumber = currentSurahTarget.first,
@@ -473,6 +526,9 @@ private fun MushafkuApp(
                         autoCheckUpdate = autoCheckUpdate,
                         checkingUpdate = checkingUpdate,
                         updateStatus = updateStatus,
+                        alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
+                        playback = playback,
+                        testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
                         onOpenBookmark = { bm ->
                             activeTab = AppTab.QURAN
                             openSurah = bm.surah to bm.ayat
@@ -498,6 +554,12 @@ private fun MushafkuApp(
                             store.autoCheckUpdate = enabled
                         },
                         onCheckUpdateNow = { runUpdateCheck(manual = true) },
+                        onSelectQari = { id ->
+                            selectedQariId = id
+                            store.selectedQariId = id
+                        },
+                        onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
+                        onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
                     )
                 }
             }

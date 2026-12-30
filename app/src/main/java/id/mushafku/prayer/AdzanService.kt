@@ -16,6 +16,9 @@ import androidx.core.app.NotificationCompat
 import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.ui.MainActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class AdzanService : Service() {
     private var mediaPlayer: MediaPlayer? = null
@@ -31,15 +34,18 @@ class AdzanService : Service() {
 
         val slotKey = intent?.getStringExtra(PrayerScheduler.EXTRA_SLOT_KEY)
         val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: PrayerSlot.DZUHUR
+        val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST, false) == true
         ensureChannel(this)
 
-        val notification = buildNotification(slot)
+        val notification = buildNotification(slot, isTest)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
             startForeground(NOTIF_ID, notification)
         }
 
+        _activeLabel.value = if (isTest) "Test Adzan ${slot.label}" else "Waktu ${slot.label}"
+        _isRunning.value = true
         QuranPlaybackService.pauseIfPlaying()
         acquireWakeLock()
         playAdzan(if (slot.isFajr) R.raw.adzan_fajr else R.raw.adzan_regular)
@@ -82,11 +88,13 @@ class AdzanService : Service() {
         }
     }
 
-    private fun buildNotification(slot: PrayerSlot) =
+    private fun buildNotification(slot: PrayerSlot, isTest: Boolean) =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_prayer)
-            .setContentTitle("Waktu ${slot.label}")
-            .setContentText("Adzan sedang berkumandang")
+            .setContentTitle(if (isTest) "Test Adzan ${slot.label}" else "Waktu ${slot.label}")
+            .setContentText(
+                if (isTest) "Tekan Hentikan untuk mengakhiri uji suara" else "Adzan sedang berkumandang",
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
@@ -120,6 +128,8 @@ class AdzanService : Service() {
         releasePlayer()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
+        _isRunning.value = false
+        _activeLabel.value = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -128,12 +138,34 @@ class AdzanService : Service() {
         releasePlayer()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
+        _isRunning.value = false
+        _activeLabel.value = null
         super.onDestroy()
     }
 
     companion object {
         const val CHANNEL_ID = "adzan_alarm"
         const val NOTIF_ID = 4101
+        const val EXTRA_IS_TEST = "is_test"
+
+        private val _isRunning = MutableStateFlow(false)
+        val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+        private val _activeLabel = MutableStateFlow<String?>(null)
+        val activeLabel: StateFlow<String?> = _activeLabel.asStateFlow()
+
+        fun startTest(context: Context, slot: PrayerSlot) {
+            val intent = Intent(context, AdzanService::class.java).apply {
+                action = PrayerScheduler.ACTION_TRIGGER_ADZAN
+                putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slot.key)
+                putExtra(EXTRA_IS_TEST, true)
+            }
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, AdzanService::class.java))
+        }
 
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return

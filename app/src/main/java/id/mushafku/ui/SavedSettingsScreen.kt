@@ -32,6 +32,7 @@ import id.mushafku.R
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.QariCatalog
+import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
 import id.mushafku.ui.theme.LocalExtraColors
@@ -47,6 +48,9 @@ fun SavedSettingsScreen(
     autoCheckUpdate: Boolean,
     checkingUpdate: Boolean,
     updateStatus: String?,
+    alFatihah: SurahSummary?,
+    playback: PlaybackState,
+    testQuranDownloadProgress: Float?,
     onOpenBookmark: (BookmarkEntry) -> Unit,
     onRemoveBookmark: (BookmarkEntry) -> Unit,
     onDeleteQariAudio: (String) -> Unit,
@@ -54,6 +58,9 @@ fun SavedSettingsScreen(
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
+    onSelectQari: (String) -> Unit,
+    onPlayTestQuran: (SurahSummary) -> Unit,
+    onDownloadTestQuran: (SurahSummary) -> Unit,
 ) {
     val extra = LocalExtraColors.current
 
@@ -261,6 +268,21 @@ fun SavedSettingsScreen(
                 }
             }
         }
+
+        Spacer(Modifier.height(20.dp))
+        Text("Uji Suara", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        AudioTestSection(
+            alFatihah = alFatihah,
+            selectedQariId = selectedQariId,
+            downloader = downloader,
+            audioRevision = audioRevision,
+            playback = playback,
+            downloadProgress = testQuranDownloadProgress,
+            onSelectQari = onSelectQari,
+            onPlayTestQuran = onPlayTestQuran,
+            onDownloadTestQuran = onDownloadTestQuran,
+        )
 
         Spacer(Modifier.height(20.dp))
         Text("Tentang & Sumber", style = MaterialTheme.typography.titleMedium)

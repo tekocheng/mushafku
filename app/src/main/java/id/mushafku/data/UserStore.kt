@@ -63,6 +63,10 @@ class UserStore(context: Context) {
         get() = prefs.getString(KEY_DISMISSED_UPDATE_TAG, null)
         set(value) = prefs.edit().putString(KEY_DISMISSED_UPDATE_TAG, value).apply()
 
+    var setupCompleted: Boolean
+        get() = prefs.getBoolean(KEY_SETUP_COMPLETED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SETUP_COMPLETED, value).apply()
+
     fun getBookmarks(): List<BookmarkEntry> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
@@ -105,5 +109,6 @@ class UserStore(context: Context) {
         private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
         private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
+        private const val KEY_SETUP_COMPLETED = "setup_completed"
     }
 }
