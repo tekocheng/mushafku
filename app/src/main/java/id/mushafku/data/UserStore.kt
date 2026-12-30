@@ -6,6 +6,19 @@ import kotlinx.serialization.json.Json
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class FontSizePreset(
+    val label: String,
+    val arabSp: Int,
+    val arabLineHeightSp: Int,
+    val latinSp: Int,
+    val translationSp: Int,
+) {
+    SMALL("Kecil", 22, 42, 13, 13),
+    NORMAL("Normal", 26, 50, 14, 15),
+    LARGE("Besar", 30, 58, 16, 17),
+    XLARGE("Ekstra", 34, 66, 18, 19),
+}
+
 class UserStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("mushafku_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -67,6 +80,16 @@ class UserStore(context: Context) {
         get() = prefs.getBoolean(KEY_SETUP_COMPLETED, false)
         set(value) = prefs.edit().putBoolean(KEY_SETUP_COMPLETED, value).apply()
 
+    var dynamicColorEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, true)
+        set(value) = prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
+
+    var fontSizePreset: FontSizePreset
+        get() = runCatching {
+            FontSizePreset.valueOf(prefs.getString(KEY_FONT_SIZE, FontSizePreset.NORMAL.name) ?: FontSizePreset.NORMAL.name)
+        }.getOrDefault(FontSizePreset.NORMAL)
+        set(value) = prefs.edit().putString(KEY_FONT_SIZE, value.name).apply()
+
     fun getBookmarks(): List<BookmarkEntry> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<BookmarkEntry>>(raw) }.getOrDefault(emptyList())
@@ -110,5 +133,7 @@ class UserStore(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
         private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
         private const val KEY_SETUP_COMPLETED = "setup_completed"
+        private const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"
+        private const val KEY_FONT_SIZE = "font_size_preset"
     }
 }

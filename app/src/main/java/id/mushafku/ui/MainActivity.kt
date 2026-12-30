@@ -19,23 +19,30 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,9 +55,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -67,6 +80,7 @@ import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.CityPreset
 import id.mushafku.data.DailyQuote
+import id.mushafku.data.FontSizePreset
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SavedLocation
@@ -111,16 +125,22 @@ class MainActivity : ComponentActivity() {
             val downloader = remember { AudioDownloader(context) }
 
             var themeMode by remember { mutableStateOf(store.themeMode) }
+            var dynamicColor by remember { mutableStateOf(store.dynamicColorEnabled) }
 
-            MushafkuTheme(mode = themeMode) {
+            MushafkuTheme(mode = themeMode, dynamicColor = dynamicColor) {
                 MushafkuApp(
                     store = store,
                     repo = repo,
                     downloader = downloader,
                     themeMode = themeMode,
+                    dynamicColorEnabled = dynamicColor,
                     onThemeChange = {
                         themeMode = it
                         store.themeMode = it
+                    },
+                    onDynamicColorChange = {
+                        dynamicColor = it
+                        store.dynamicColorEnabled = it
                     },
                 )
             }
@@ -134,7 +154,9 @@ private fun MushafkuApp(
     repo: QuranRepository,
     downloader: AudioDownloader,
     themeMode: ThemeMode,
+    dynamicColorEnabled: Boolean,
     onThemeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,6 +187,7 @@ private fun MushafkuApp(
     var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var setupCompleted by remember { mutableStateOf(store.setupCompleted) }
+    var fontSizePreset by remember { mutableStateOf(store.fontSizePreset) }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
@@ -464,31 +487,10 @@ private fun MushafkuApp(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (setupCompleted && currentSurahTarget == null) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp,
-                ) {
-                    AppTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = activeTab == tab,
-                            onClick = { activeTab = tab },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(tab.iconRes),
-                                    contentDescription = tab.label,
-                                )
-                            },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        )
-                    }
-                }
+                FloatingPillNavBar(
+                    activeTab = activeTab,
+                    onSelectTab = { activeTab = it },
+                )
             }
         },
     ) { padding ->
@@ -500,6 +502,7 @@ private fun MushafkuApp(
             if (!setupCompleted) {
                 SetupWizardScreen(
                     themeMode = themeMode,
+                    dynamicColorEnabled = dynamicColorEnabled,
                     updateChannel = updateChannel,
                     location = savedLocation,
                     cities = cities,
@@ -511,6 +514,7 @@ private fun MushafkuApp(
                     playback = playback,
                     downloadProgress = downloadProgress["$selectedQariId:1"],
                     onThemeChange = onThemeChange,
+                    onDynamicColorChange = onDynamicColorChange,
                     onUpdateChannelChange = { ch ->
                         updateChannel = ch
                         store.updateChannel = ch
@@ -558,6 +562,7 @@ private fun MushafkuApp(
                     downloader = downloader,
                     audioRevision = audioRevision,
                     selectedQariId = selectedQariId,
+                    fontSize = fontSizePreset,
                     bookmarks = bookmarks,
                     playback = playback,
                     downloadProgress = downloadProgress["$selectedQariId:${currentSurahTarget.first}"],
@@ -649,6 +654,8 @@ private fun MushafkuApp(
                         selectedQariId = selectedQariId,
                         audioRevision = audioRevision,
                         themeMode = themeMode,
+                        dynamicColorEnabled = dynamicColorEnabled,
+                        fontSizePreset = fontSizePreset,
                         updateChannel = updateChannel,
                         autoCheckUpdate = autoCheckUpdate,
                         checkingUpdate = checkingUpdate,
@@ -670,6 +677,11 @@ private fun MushafkuApp(
                             showMessage("Audio ${QariCatalog.byId(qariId).name} dihapus.")
                         },
                         onThemeChange = onThemeChange,
+                        onDynamicColorChange = onDynamicColorChange,
+                        onFontSizeChange = { preset ->
+                            fontSizePreset = preset
+                            store.fontSizePreset = preset
+                        },
                         onUpdateChannelChange = { ch ->
                             updateChannel = ch
                             store.updateChannel = ch
@@ -784,6 +796,76 @@ private fun MushafkuApp(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun FloatingPillNavBar(
+    activeTab: AppTab,
+    onSelectTab: (AppTab) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppTab.entries.forEach { tab ->
+                    val isSelected = activeTab == tab
+                    val contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val pillShape = RoundedCornerShape(22.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(pillShape)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface,
+                            )
+                            .semantics { selected = isSelected }
+                            .clickable(role = Role.Tab) { onSelectTab(tab) }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(tab.iconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = contentColor,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,16 +1,20 @@
 package id.mushafku.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -94,15 +98,24 @@ private val MushafkuShapes = Shapes(
 @Composable
 fun MushafkuTheme(
     mode: ThemeMode,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val scheme = if (dark) DarkScheme else LightScheme
-    val extra = if (dark) DarkExtra else LightExtra
+    val useMonet = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scheme = when {
+        useMonet && dark -> dynamicDarkColorScheme(context)
+        useMonet -> dynamicLightColorScheme(context)
+        dark -> DarkScheme
+        else -> LightScheme
+    }
+    val baseExtra = if (dark) DarkExtra else LightExtra
+    val extra = if (useMonet) baseExtra.copy(divider = scheme.outlineVariant) else baseExtra
     CompositionLocalProvider(LocalExtraColors provides extra) {
         MaterialTheme(
             colorScheme = scheme,

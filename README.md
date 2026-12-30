@@ -2,22 +2,22 @@
 
 Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar dan mengunduh murottal per surat, jadwal sholat otomatis berbasis lokasi dengan alarm adzan lengkap, serta kompas arah kiblat.
 
-## Fitur v0.2.0
+## Fitur v0.3.0
 
-- **Al-Qur'an offline penuh:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Bahasa Indonesia, dan tafsir Kemenag RI di-bundle langsung di `assets/quran/` dengan verifikasi `SHA256SUMS.txt`.
+- **Al-Qur'an offline penuh:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Bahasa Indonesia, dan tafsir Kemenag RI di-bundle langsung di `assets/quran/` dengan verifikasi `SHA256SUMS.txt`. Pilihan ukuran huruf (Kecil, Normal, Besar, Ekstra) dengan pratinjau langsung.
 - **Kutipan ayat & hadits harian:** 17 kutipan terverifikasi di `assets/daily_quotes.json` (10 ayat Kemenag RI + 7 kutipan matan HR. Bukhari) yang berganti tiap hari secara offline.
 - **Murottal full surat atau per ayat:** 6 pilihan qari resmi EQuran.id (`01`–`06`), bisa diputar online atau diunduh offline baik **full surat** (`audioFull`) maupun **per ayat** (`audio-partial`, satu per satu atau unduh semua ayat sekaligus dengan tombol batalkan). Penyimpanan lokal memakai penulisan atomik (`.part` → `.mp3`) di `noBackupFilesDir`, pemutaran background via `Media3`.
 - **Jadwal sholat offline & widget layar utama:** dihitung lokal dengan `adhan2` (MIT) memakai parameter Kemenag RI (Subuh 20°, Isya 18°, Ashar Syafi'i, ihtiyat) dari koordinat GPS atau pilihan manual 42 kota Indonesia (`assets/cities.json`), lengkap dengan widget layar utama `PrayerWidgetProvider` (mode terang/gelap).
-- **Setup wizard instalasi pertama:** 4 langkah (tema & jalur update, lokasi & pratinjau jadwal, izin notifikasi & alarm presisi, serta uji suara adzan & Al-Fatihah).
-- **Alarm adzan lengkap:** `AlarmManager` memicu `AdzanService` (foreground service terpisah dengan `USAGE_ALARM`, jeda murottal bila sedang aktif, tombol **Hentikan**, auto-stop saat selesai). Memakai 2 file adzan terpisah (biasa + Subuh) di `res/raw/`.
+- **Setup wizard instalasi pertama:** 4 langkah (tema/Monet & jalur update, lokasi & pratinjau jadwal, izin notifikasi, alarm presisi & baterai latar belakang, serta uji suara adzan & Al-Fatihah).
+- **Alarm adzan lengkap:** `AlarmManager` memicu `AdzanService` (foreground service terpisah dengan `USAGE_ALARM`, jeda murottal bila sedang aktif, tombol **Hentikan**, auto-stop saat selesai), dilengkapi opsi abaikan optimasi baterai latar belakang (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Memakai 2 file adzan terpisah (biasa + Subuh) di `res/raw/`.
 - **Arah kiblat offline:** `Sensor.TYPE_ROTATION_VECTOR` dengan koreksi deklinasi magnetik (`GeomagneticField`, Utara sejati vs magnetik), smoothing delta sudut terpendek (`359° ↔ 0°`), indikator akurasi + panduan kalibrasi, serta fallback derajat statis jika sensor tidak tersedia.
 - **Bookmark & terakhir baca:** tersimpan lokal di `SharedPreferences`.
 - **Auto / cek update (Stabil & CI):** memeriksa GitHub Releases `tekocheng/mushafku` (default otomatis maks. 1x/6 jam + tombol manual), mendukung pilihan jalur **Stabil** (`vX.Y.Z`) atau **CI** (`vX.Y.Z-ci.<n>.<sha>`), mengunduh APK + memverifikasi `SHA256SUMS.txt` sebelum membuka installer Android.
-- **Desain minimalis (`antislop-ui`):** token terang/gelap dengan kontras WCAG AA terhitung di [DESIGN.md](DESIGN.md) dan 1 set ikon outline monoline kustom.
+- **Desain minimalis (`antislop-ui`):** pill bar navigasi mengambang, dukungan tema adaptif Monet/Material You (Android 12+) dengan fallback palet terang/gelap WCAG AA terhitung di [DESIGN.md](DESIGN.md), dan 1 set ikon outline monoline kustom.
 
 ## Versi & Build CI
 
-- Versi otomatis: `0.2.0-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
+- Versi otomatis: `0.3.0-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name` di workflow).
 - Build dijalankan manual lewat GitHub Actions (`Build Mushafku APK`, `workflow_dispatch`) dengan opsi `release-signed`, `minified-preview`, atau `debug`, serta `publish_release` (default `true`) yang mengunggah `Mushafku-v<ver>.apk` + `SHA256SUMS.txt` ke GitHub Releases (`--prerelease` otomatis untuk tag `-ci.`). Tidak ada auto-build saat push.
 - Keystore release disimpan di luar repository (backup wajib disimpan aman oleh pemilik). Secrets yang digunakan workflow:
   - `ANDROID_KEYSTORE_BASE64`

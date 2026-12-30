@@ -1,10 +1,13 @@
 package id.mushafku.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +81,7 @@ private const val TOTAL_STEPS = 4
 @Composable
 fun SetupWizardScreen(
     themeMode: ThemeMode,
+    dynamicColorEnabled: Boolean,
     updateChannel: UpdateChannel,
     location: SavedLocation,
     cities: List<CityPreset>,
@@ -89,6 +93,7 @@ fun SetupWizardScreen(
     playback: PlaybackState,
     downloadProgress: Float?,
     onThemeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onSelectCity: (CityPreset) -> Unit,
     onRequestGps: ((Boolean) -> Unit) -> Unit,
@@ -109,12 +114,14 @@ fun SetupWizardScreen(
 
     var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
+    var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notifGranted = hasNotificationPermission(context)
                 exactAllowed = PrayerScheduler.canScheduleExact(context)
+                batteryAllowed = isIgnoringBatteryOptimizations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -182,8 +189,10 @@ fun SetupWizardScreen(
             when (step) {
                 0 -> WizardWelcomeStep(
                     themeMode = themeMode,
+                    dynamicColorEnabled = dynamicColorEnabled,
                     updateChannel = updateChannel,
                     onThemeChange = onThemeChange,
+                    onDynamicColorChange = onDynamicColorChange,
                     onUpdateChannelChange = onUpdateChannelChange,
                 )
 
@@ -211,6 +220,7 @@ fun SetupWizardScreen(
                 2 -> WizardPermissionsStep(
                     notifGranted = notifGranted,
                     exactAllowed = exactAllowed,
+                    batteryAllowed = batteryAllowed,
                     allAlarmsEnabled = enabledAlarms.size == PrayerSlot.entries.size,
                     onRequestNotif = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -225,6 +235,7 @@ fun SetupWizardScreen(
                             runCatching { context.startActivity(intent) }
                         }
                     },
+                    onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
                     onToggleAllAlarms = { checked ->
                         if (checked && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -333,8 +344,10 @@ fun SetupWizardScreen(
 @Composable
 private fun WizardWelcomeStep(
     themeMode: ThemeMode,
+    dynamicColorEnabled: Boolean,
     updateChannel: UpdateChannel,
     onThemeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
     onUpdateChannelChange: (UpdateChannel) -> Unit,
 ) {
     Text("Selamat datang di Mushafku", style = MaterialTheme.typography.titleLarge)
@@ -369,6 +382,31 @@ private fun WizardWelcomeStep(
                         label,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Tema dinamis (Monet)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Ikuti warna wallpaper Material You.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange)
                 }
             }
         }
@@ -501,13 +539,15 @@ private fun WizardLocationStep(
 private fun WizardPermissionsStep(
     notifGranted: Boolean,
     exactAllowed: Boolean,
+    batteryAllowed: Boolean,
     allAlarmsEnabled: Boolean,
     onRequestNotif: () -> Unit,
     onOpenExactSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onToggleAllAlarms: (Boolean) -> Unit,
 ) {
     val extra = LocalExtraColors.current
-    Text("Izin Notifikasi & Alarm Adzan", style = MaterialTheme.typography.titleLarge)
+    Text("Izin Notifikasi, Alarm & Baterai", style = MaterialTheme.typography.titleLarge)
     Text(
         "Izin ini menjaga alarm adzan berbunyi tepat waktu dan menampilkan tombol Hentikan.",
         style = MaterialTheme.typography.bodyMedium,
@@ -528,6 +568,14 @@ private fun WizardPermissionsStep(
         granted = exactAllowed,
         actionLabel = "Buka Setelan Alarm",
         onAction = onOpenExactSettings,
+    )
+
+    PermissionCard(
+        title = "Baterai Latar Belakang",
+        description = if (batteryAllowed) "Tidak dibatasi" else "Izinkan berjalan di latar belakang agar adzan dan audio tidak dimatikan sistem.",
+        granted = batteryAllowed,
+        actionLabel = "Izinkan Baterai Tanpa Batas",
+        onAction = onOpenBatterySettings,
     )
 
     Surface(
@@ -565,7 +613,7 @@ private fun WizardPermissionsStep(
 }
 
 @Composable
-private fun PermissionCard(
+fun PermissionCard(
     title: String,
     description: String,
     granted: Boolean,
@@ -794,10 +842,25 @@ fun AudioTestSection(
     }
 }
 
-private fun hasNotificationPermission(context: android.content.Context): Boolean {
+private fun hasNotificationPermission(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
     return ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.POST_NOTIFICATIONS,
     ) == PackageManager.PERMISSION_GRANTED
+}
+
+fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val pm = context.getSystemService(PowerManager::class.java) ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+@SuppressLint("BatteryLife")
+fun openBatteryOptimizationSettings(context: Context) {
+    val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        data = Uri.parse("package:${context.packageName}")
+    }
+    val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    runCatching { context.startActivity(direct) }
+        .onFailure { runCatching { context.startActivity(fallback) } }
 }

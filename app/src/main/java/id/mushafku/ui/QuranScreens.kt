@@ -61,6 +61,7 @@ import id.mushafku.data.AudioDownloader
 import id.mushafku.data.AyatItem
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.DailyQuote
+import id.mushafku.data.FontSizePreset
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SurahDetail
@@ -340,6 +341,7 @@ fun SurahReaderScreen(
     downloader: AudioDownloader,
     audioRevision: Int,
     selectedQariId: String,
+    fontSize: FontSizePreset,
     bookmarks: List<BookmarkEntry>,
     playback: PlaybackState,
     downloadProgress: Float?,
@@ -559,6 +561,7 @@ fun SurahReaderScreen(
                         surahName = loaded.namaLatin,
                         surahNumber = surahNumber,
                         ayat = ayat,
+                        fontSize = fontSize,
                         bookmarked = bookmarked,
                         ayahOffline = ayahOffline,
                         ayahPlaying = ayahPlaying,
@@ -670,6 +673,7 @@ private fun AyatRow(
     surahName: String,
     surahNumber: Int,
     ayat: AyatItem,
+    fontSize: FontSizePreset,
     bookmarked: Boolean,
     ayahOffline: Boolean,
     ayahPlaying: Boolean,
@@ -768,8 +772,8 @@ private fun AyatRow(
                 text = ayat.teksArab,
                 modifier = Modifier.fillMaxWidth(),
                 fontFamily = AmiriFontFamily,
-                fontSize = 26.sp,
-                lineHeight = 50.sp,
+                fontSize = fontSize.arabSp.sp,
+                lineHeight = fontSize.arabLineHeightSp.sp,
                 textAlign = TextAlign.Right,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -777,14 +781,16 @@ private fun AyatRow(
         Spacer(Modifier.height(12.dp))
         Text(
             text = ayat.teksLatin,
-            style = MaterialTheme.typography.bodyMedium,
+            fontSize = fontSize.latinSp.sp,
+            lineHeight = (fontSize.latinSp + 8).sp,
             fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = ayat.teksIndonesia,
-            style = MaterialTheme.typography.bodyLarge,
+            fontSize = fontSize.translationSp.sp,
+            lineHeight = (fontSize.translationSp + 8).sp,
             color = MaterialTheme.colorScheme.onBackground,
         )
     }
