@@ -39,8 +39,8 @@ Aplikasi Android offline-first (`id.mushafku`) untuk membaca Al-Qur'an, memutar 
   - `04` Ibrahim Al-Dossari
   - `05` Misyari Rasyid Al-Afasi
   - `06` Yasser Al-Dosari
-- **Audio adzan (`res/raw/`):** [Adhan Notifications — Archive.org](https://archive.org/details/adhan.notifications) (`Public Domain Mark 1.0`):
+- **Audio adzan (`res/raw/`):** [Adhan Notifications — Archive.org](https://archive.org/details/adhan.notifications) (berlabel `Public Domain Mark 1.0` pada metadata Archive.org; ganti dengan rekaman CC0 langsung dari perekam jika ingin distribusi komersial/luas bebas risiko klaim hak cipta):
   - `adzan_regular.mp3`: `Nasser_al_Qatami_Adhan.mp3`
   - `adzan_fajr.mp3`: `Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3`
-- **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL Open Font License 1.1).
+- **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL Open Font License 1.1; teks lisensi lengkap di [AMIRI-OFL.txt](app/src/main/assets/licenses/AMIRI-OFL.txt)).
 - **Perhitungan jadwal sholat & arah kiblat:** [`com.batoulapps.adhan:adhan2`](https://github.com/batoulapps/adhan-kotlin) (MIT License).

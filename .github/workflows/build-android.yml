@@ -21,29 +21,36 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Test & Build APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
     env:
       BUILD_MODE: ${{ inputs.build_mode || 'release-signed' }}
+    outputs:
+      version_name: ${{ steps.ver.outputs.version_name }}
+      tag: ${{ steps.ver.outputs.tag }}
+      is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
+      apk_name: ${{ steps.pkg.outputs.apk_name }}
     steps:
       - name: Checkout source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: "9.7.1"
 
@@ -130,15 +137,46 @@ jobs:
           echo "out_dir=${out_dir}" >> "${GITHUB_OUTPUT}"
           echo "apk_name=${apk_name}" >> "${GITHUB_OUTPUT}"
 
-      - name: Publish GitHub Release (CI or Stable)
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mushafku-${{ env.BUILD_MODE }}-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload release package for publish job
         if: env.BUILD_MODE == 'release-signed' && inputs.publish_release == true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mushafku-release-pkg
+          path: ${{ steps.pkg.outputs.out_dir }}/*
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: inputs.build_mode == 'release-signed' && inputs.publish_release == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download release package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mushafku-release-pkg
+          path: ${{ runner.temp }}/release-pkg
+
+      - name: Publish GitHub Release (CI or Stable)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
-          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
-          IS_PRERELEASE: ${{ steps.ver.outputs.is_prerelease }}
-          OUT_DIR: ${{ steps.pkg.outputs.out_dir }}
-          APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+          TAG: ${{ needs.build.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
+          APK_NAME: ${{ needs.build.outputs.apk_name }}
+          PKG_DIR: ${{ runner.temp }}/release-pkg
         run: |
           set -euo pipefail
           args=(--target "${GITHUB_SHA}" --title "Mushafku ${TAG}" --generate-notes)
@@ -146,16 +184,7 @@ jobs:
             args+=(--prerelease)
           fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${OUT_DIR}/${APK_NAME}" "${OUT_DIR}/SHA256SUMS.txt" --clobber
+            gh release upload "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" --clobber
           else
-            gh release create "${TAG}" "${OUT_DIR}/${APK_NAME}" "${OUT_DIR}/SHA256SUMS.txt" "${args[@]}"
+            gh release create "${TAG}" "${PKG_DIR}/${APK_NAME}" "${PKG_DIR}/SHA256SUMS.txt" "${args[@]}"
           fi
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: mushafku-${{ env.BUILD_MODE }}-apk
-          path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
