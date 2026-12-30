@@ -802,6 +802,7 @@ private fun AboutAndUpdateContent(
                 "Rekaman adzan" to "Archive.org (PD Mark 1.0): Nasser al Qatami, Majed al Hamathani, Ahmed al Imadi, Mokhtar Hadj Slimane, Misyari Rasyid Al-Afasi",
                 "Font Arab" to "Amiri (SIL OFL 1.1)",
                 "Jadwal sholat & kiblat" to "adhan2 (MIT)",
+                "Data kabupaten/kota" to "cahyadsn/wilayah (MIT, Kepmendagri 2025)",
             )
             Column {
                 credits.forEachIndexed { idx, (label, value) ->

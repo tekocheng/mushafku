@@ -441,7 +441,7 @@ private fun WizardLocationStep(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     onClick = onOpenCityPicker,
                 ) {
-                    Text("Pilih Kota")
+                    Text("Kota / Kab.")
                 }
             }
             HorizontalDivider(color = extra.divider)

@@ -13,7 +13,7 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
 - **Al-Qur'an offline:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, dan 4 ukuran huruf (`Kecil`–`Ekstra`) dengan pratinjau langsung.
 - **Kutipan harian:** 17 kutipan berbahasa Indonesia (10 ayat Kemenag RI + 7 matan HR. Bukhari). Ketuk kartu untuk membaca teks lengkap.
 - **Murottal (6 qari):** streaming atau unduh offline per surat maupun per ayat (dengan unduh massal dan tombol batal). Penulisan file bersifat atomik (`.part` ke `.mp3`) di `noBackupFilesDir`.
-- **Jadwal sholat & widget:** perhitungan offline Kemenag RI memakai `adhan2` dari GPS atau 42 kota Indonesia, lengkap dengan widget layar utama terang/gelap.
+- **Jadwal sholat & widget:** perhitungan offline Kemenag RI memakai `adhan2` dari GPS atau 514 kabupaten/kota di 38 provinsi Indonesia, lengkap dengan widget layar utama terang/gelap.
 - **Ramadhan, Imsakiyah & Kalender Muslim:** jadwal Imsakiyah 29/30 hari Ramadhan (kolom `Imsak`, `Subuh`, dan `Maghrib` tampil tanpa geser) serta 11 hari besar Islam memakai `HijrahDate` (Umm al-Qura) bawaan Android.
 - **Alarm adzan per waktu:** pilih **Mati**, **Notif saja**, atau **Adzan** untuk setiap waktu sholat. Tersedia 4 muazin reguler (Nasser al Qatami bawaan offline + 3 unduhan Archive.org) dan 2 opsi adzan Subuh (Misyari Rasyid Al-Afasi bawaan offline atau ikuti muazin reguler).
 - **Kiblat digital:** panduan `Putar ke kiri`, `Putar ke kanan`, atau `Lurus ke kiblat` dalam derajat tabular dengan haptic saat sejajar dan koreksi deklinasi magnet.
@@ -35,7 +35,7 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
 - Android 12+ butuh izin **Alarm & pengingat** (`SCHEDULE_EXACT_ALARM`) untuk ketepatan menit adzan. Tanpa izin ini, sistem memakai alarm tidak presisi (`setAndAllowWhileIdle`).
 - Android 14+ membatasi *full-screen intent* untuk alarm di luar aplikasi jam/telepon; notifikasi prioritas tinggi dengan tombol **Hentikan** tetap berjalan.
 - Font Arab memakai `Amiri` (SIL OFL 1.1) karena `lajnah.kemenag.go.id` tidak menyediakan tautan `.ttf` langsung.
-- Pilihan kota manual berisi 42 kota utama Indonesia; GPS bekerja untuk koordinat mana pun.
+- Pilihan wilayah manual berisi 514 kabupaten/kota di 38 provinsi Indonesia; GPS bekerja untuk koordinat mana pun.
 
 ## Lisensi & Sumber
 
@@ -47,4 +47,5 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
   - Unduhan opsional: `Majed_al_Hamathani_Adhan.mp3`, `Ahmed_al_Imadi_Adhan.mp3`, `Mokhtar_Hadj_Slimane_Adhan.mp3`
 - **Font Arab:** [Amiri Regular](https://github.com/google/fonts/tree/main/ofl/amiri) (SIL OFL 1.1; teks lisensi di [AMIRI-OFL.txt](app/src/main/assets/licenses/AMIRI-OFL.txt)).
 - **Jadwal sholat & kiblat:** [`com.batoulapps.adhan:adhan2`](https://github.com/batoulapps/adhan-kotlin) (MIT).
+- **Daftar kabupaten/kota:** [`cahyadsn/wilayah`](https://github.com/cahyadsn/wilayah) (`wilayah_level_1_2.sql`, Kepmendagri No 300.2.2-2138 Tahun 2025, MIT; teks lisensi di [WILAYAH-MIT.txt](app/src/main/assets/licenses/WILAYAH-MIT.txt)).
 - **Inspirasi desain navigasi & transisi pembuka:** [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) (GNU GPL v3.0).

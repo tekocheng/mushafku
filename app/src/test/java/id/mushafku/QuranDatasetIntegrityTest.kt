@@ -6,8 +6,10 @@ import id.mushafku.data.SurahDetail
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.SurahTafsir
 import id.mushafku.prayer.PrayerWidgetProvider
+import id.mushafku.ui.matchesRegionQuery
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,13 +81,22 @@ class QuranDatasetIntegrityTest {
         val citiesFile = File(root.parentFile, "cities.json")
         assertTrue("Missing assets/cities.json", citiesFile.isFile)
         val cities = json.decodeFromString<List<CityPreset>>(citiesFile.readText())
-        assertTrue("Expected non-empty cities.json", cities.isNotEmpty())
+        assertEquals("Expected all 514 Indonesian kabupaten/kota in cities.json", 514, cities.size)
+        assertEquals("Expected 38 provinces in cities.json", 38, cities.map { it.province }.toSet().size)
         assertEquals("Duplicate city names in cities.json", cities.size, cities.map { it.name }.toSet().size)
+        val validZones = setOf("Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura")
         cities.forEach { city ->
+            assertTrue("Blank name or province in cities.json", city.name.isNotBlank() && city.province.isNotBlank())
             assertTrue("Invalid lat for ${city.name}", city.lat in -12.0..7.0)
             assertTrue("Invalid lon for ${city.name}", city.lon in 94.0..142.0)
+            assertTrue("Unexpected tz ${city.tz} for ${city.name}", city.tz in validZones)
             ZoneId.of(city.tz)
         }
+        val kabBandung = cities.first { it.name == "Kab. Bandung" }
+        assertTrue(matchesRegionQuery(kabBandung, "kabupaten bandung"))
+        assertTrue(matchesRegionQuery(kabBandung, "kab bandung"))
+        assertTrue(matchesRegionQuery(kabBandung, "jawa barat"))
+        assertFalse(matchesRegionQuery(kabBandung, "makassar"))
 
         val quotesFile = File(root.parentFile, "daily_quotes.json")
         assertTrue("Missing assets/daily_quotes.json", quotesFile.isFile)

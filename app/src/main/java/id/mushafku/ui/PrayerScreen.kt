@@ -269,7 +269,7 @@ fun PrayerScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         onClick = { showCityDialog = true },
                     ) {
-                        Text("Pilih Kota")
+                        Text("Kota / Kab.")
                     }
                 }
             }
@@ -487,14 +487,11 @@ fun CityPickerDialog(
     val extra = LocalExtraColors.current
     var search by remember { mutableStateOf("") }
     val filtered = remember(cities, search) {
-        val q = search.trim().lowercase()
-        if (q.isEmpty()) cities else cities.filter {
-            it.name.lowercase().contains(q) || it.province.lowercase().contains(q)
-        }
+        if (search.isBlank()) cities else cities.filter { matchesRegionQuery(it, search) }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pilih Kota") },
+        title = { Text("Pilih Kabupaten / Kota") },
         text = {
             Column(modifier = Modifier.heightIn(max = 380.dp)) {
                 OutlinedTextField(
@@ -502,25 +499,34 @@ fun CityPickerDialog(
                     onValueChange = { search = it },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Cari kota atau provinsi") },
+                    placeholder = { Text("Cari kabupaten, kota, atau provinsi") },
                 )
                 Spacer(Modifier.height(8.dp))
-                LazyColumn {
-                    items(filtered, key = { "${it.name}-${it.province}" }) { city ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectCity(city) }
-                                .padding(vertical = 10.dp),
-                        ) {
-                            Text(city.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "${city.province} · ${city.tz}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                if (filtered.isEmpty()) {
+                    Text(
+                        "Wilayah tidak ditemukan.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                } else {
+                    LazyColumn {
+                        items(filtered, key = { "${it.name}-${it.province}" }) { city ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectCity(city) }
+                                    .padding(vertical = 10.dp),
+                            ) {
+                                Text(city.name, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "${city.province} · ${city.tz}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            HorizontalDivider(color = extra.divider)
                         }
-                        HorizontalDivider(color = extra.divider)
                     }
                 }
             }
@@ -530,6 +536,16 @@ fun CityPickerDialog(
         },
     )
 }
+
+internal fun matchesRegionQuery(city: CityPreset, query: String): Boolean {
+    val q = normalizeRegionText(query)
+    if (q.isEmpty()) return true
+    return normalizeRegionText(city.name).contains(q) ||
+        normalizeRegionText(city.province).contains(q)
+}
+
+private fun normalizeRegionText(value: String): String =
+    value.trim().lowercase().replace("kabupaten", "kab").replace(".", "")
 
 private fun formatCountdown(remainingMillis: Long): String {
     val totalSec = remainingMillis / 1000L
