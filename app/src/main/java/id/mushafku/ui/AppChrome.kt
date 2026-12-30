@@ -200,7 +200,7 @@ fun FloatingPillNavBar(
                         val isSelected = index == if (isDraggingPill) dragTargetIndex else selectedIndex
                         val weight by animateFloatAsState(
                             targetValue = if (isSelected) 2.2f else 1f,
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 700f),
                             label = "pillTabWeight",
                         )
                         val containerColor by animateColorAsState(
@@ -209,7 +209,7 @@ fun FloatingPillNavBar(
                             } else {
                                 Color.Transparent
                             },
-                            animationSpec = spring(dampingRatio = 1f, stiffness = 500f),
+                            animationSpec = spring(dampingRatio = 1f, stiffness = 750f),
                             label = "pillTabColor",
                         )
                         val contentColor = if (isSelected) {
@@ -259,11 +259,11 @@ fun FloatingPillNavBar(
                                 AnimatedVisibility(
                                     visible = isSelected,
                                     enter = expandHorizontally(
-                                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 450f),
-                                    ) + fadeIn(),
+                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 750f),
+                                    ) + fadeIn(spring(stiffness = 750f)),
                                     exit = shrinkHorizontally(
-                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 500f),
-                                    ) + fadeOut(),
+                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 750f),
+                                    ) + fadeOut(spring(stiffness = 750f)),
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Spacer(Modifier.width(6.dp))

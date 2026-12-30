@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,6 +93,7 @@ import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.ui.theme.MushafkuTheme
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
@@ -609,23 +611,40 @@ private fun MushafkuApp(
     val pagerState = rememberPagerState(initialPage = activeTab.ordinal) { AppTab.entries.size }
     val haptics = LocalHapticFeedback.current
     var wasMainScreen by remember { mutableStateOf(isMainScreen) }
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.settledPage) {
-        val settled = AppTab.entries.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
-        if (settled != activeTab) {
-            openSettingsSection = null
-            activeTab = settled
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            // Follow currentPage during user swipes (no settle delay); ignore intermediate pages during tap animations.
+            if (pagerState.isScrollInProgress && !isProgrammaticScroll) {
+                pagerState.currentPage
+            } else {
+                pagerState.settledPage
+            }
         }
+            .distinctUntilChanged()
+            .collect { page ->
+                val target = AppTab.entries.getOrNull(page) ?: return@collect
+                if (target != activeTab) {
+                    openSettingsSection = null
+                    activeTab = target
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
     }
 
     LaunchedEffect(activeTab, isMainScreen) {
         if (isMainScreen && pagerState.currentPage != activeTab.ordinal) {
-            // Snap immediately when returning from reader (e.g. opened from Simpan) so exit animation cannot strand pager.
-            if (!wasMainScreen) {
-                pagerState.scrollToPage(activeTab.ordinal)
-            } else {
-                pagerState.animateScrollToPage(activeTab.ordinal)
+            isProgrammaticScroll = true
+            try {
+                // Snap immediately when returning from reader (e.g. opened from Simpan) so exit animation cannot strand pager.
+                if (!wasMainScreen) {
+                    pagerState.scrollToPage(activeTab.ordinal)
+                } else {
+                    pagerState.animateScrollToPage(activeTab.ordinal)
+                }
+            } finally {
+                isProgrammaticScroll = false
             }
         }
         wasMainScreen = isMainScreen
