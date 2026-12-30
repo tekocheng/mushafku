@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -465,6 +466,13 @@ private fun MushafkuApp(
 
     val currentSurahTarget = openSurah
     val showFloatingBar = setupCompleted && currentSurahTarget == null && openSettingsSection == null
+    BackHandler(enabled = setupCompleted && (currentSurahTarget != null || openSettingsSection != null || activeTab != AppTab.QURAN)) {
+        when {
+            openSurah != null -> openSurah = null
+            openSettingsSection != null -> openSettingsSection = null
+            activeTab != AppTab.QURAN -> activeTab = AppTab.QURAN
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {

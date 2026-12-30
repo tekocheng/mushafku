@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -112,6 +113,11 @@ fun SetupWizardScreen(
     var step by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
     var gpsLoading by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = step > 0) {
+        if (step == TOTAL_STEPS - 1) AdzanService.stop(context)
+        step--
+    }
 
     var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
