@@ -1,8 +1,12 @@
 # Mushafku
 
-Aplikasi Android (`id.mushafku`) tanpa iklan dan tanpa pelacak untuk membaca Al-Qur'an offline, memutar murottal, memantau jadwal sholat dan Ramadhan, mencari arah kiblat, serta melihat kalender Muslim.
+**Al-Qur'an offline, jadwal sholat, Imsakiyah Ramadhan, dan kiblat digital dalam satu aplikasi Android ringan.**
 
-Pengembang: Muhammad Rezky · Lisensi kode: [GPL-3.0](LICENSE) · Android 8.0+ (`minSdk 26`, `targetSdk 37`).
+Gratis · Tanpa iklan · Tanpa pelacak · [GPL-3.0](LICENSE) · Android 8.0+ (`minSdk 26`, `targetSdk 37`) · Pengembang: Muhammad Rezky.
+
+## Unduh
+
+Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub Releases](https://github.com/tekocheng/mushafku/releases).
 
 ## Fitur (`v0.7.1`)
 
