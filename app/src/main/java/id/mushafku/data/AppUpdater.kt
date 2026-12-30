@@ -250,8 +250,8 @@ object AppUpdater {
                     setRequestProperty("User-Agent", "Mushafku-Updater")
                 }
                 val ctx = currentCoroutineContext()
-                val cancelHandle = ctx[Job]?.invokeOnCancellation {
-                    runCatching { conn.disconnect() }
+                val cancelHandle = ctx[Job]?.invokeOnCompletion { cause ->
+                    if (cause != null) runCatching { conn.disconnect() }
                 }
                 try {
                     if (conn.responseCode != HttpURLConnection.HTTP_OK) {

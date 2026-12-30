@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -112,8 +113,8 @@ class AudioDownloader(context: Context) {
                         setRequestProperty("User-Agent", "Mushafku")
                     }
                     val ctx = currentCoroutineContext()
-                    val cancelHandle = ctx[Job]?.invokeOnCancellation {
-                        runCatching { conn.disconnect() }
+                    val cancelHandle = ctx[Job]?.invokeOnCompletion { cause ->
+                        if (cause != null) runCatching { conn.disconnect() }
                     }
                     try {
                         val code = conn.responseCode
