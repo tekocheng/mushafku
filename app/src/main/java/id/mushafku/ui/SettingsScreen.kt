@@ -700,7 +700,7 @@ private fun AboutAndUpdateContent(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Cek update otomatis", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Otomatis tiap 6 jam saat aplikasi dibuka atau kembali aktif.",
+                        "Setiap 6 jam saat aplikasi dibuka.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -730,43 +730,99 @@ private fun AboutAndUpdateContent(
         }
     }
 
+    val extra = LocalExtraColors.current
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Mushafku v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Mushafku", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                "Dibuat oleh Muhammad Rezky. Aplikasi baca Al-Qur'an, jadwal sholat, dan arah kiblat yang bisa dipakai offline.",
+                "Muhammad Rezky mengembangkan Mushafku tanpa iklan dan tanpa pelacak.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                "Kode aplikasi: GNU GPL v3.0.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            HorizontalDivider(color = extra.divider)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Pengembang",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Muhammad Rezky",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Lisensi",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "GNU GPL v3.0",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Sumber & Lisensi", style = MaterialTheme.typography.titleMedium)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            val credits = listOf(
+                "Al-Qur'an, terjemahan, tafsir & 6 qari" to "Kemenag RI via EQuran.id API v2",
+                "Hadits harian" to "HR. Bukhari via fawazahmed0/hadith-api",
+                "Rekaman adzan" to "Archive.org (PD Mark 1.0): Nasser al Qatami, Majed al Hamathani, Ahmed al Imadi, Mokhtar Hadj Slimane, Misyari Rasyid Al-Afasi",
+                "Font Arab" to "Amiri (SIL OFL 1.1)",
+                "Jadwal sholat & kiblat" to "adhan2 (MIT)",
             )
-            Text(
-                "Teks Al-Qur'an, terjemahan, tafsir, dan 6 qari: Kementerian Agama RI melalui EQuran.id API v2.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Hadits harian: kutipan matan HR. Bukhari melalui fawazahmed0/hadith-api.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Adzan (Public Domain Mark 1.0): Archive.org — Nasser al Qatami, Majed al Hamathani, Ahmed al Imadi, Mokhtar Hadj Slimane, dan Misyari Rasyid Al-Afasi.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Font Arab: Amiri (SIL OFL 1.1). Jadwal sholat & kiblat: adhan2 (MIT).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column {
+                credits.forEachIndexed { idx, (label, value) ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (idx < credits.lastIndex) HorizontalDivider(color = extra.divider)
+                }
+            }
         }
     }
 }
