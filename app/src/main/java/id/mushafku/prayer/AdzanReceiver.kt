@@ -15,16 +15,19 @@ class AdzanReceiver : BroadcastReceiver() {
                 val mode = runCatching {
                     PrayerAlertMode.valueOf(modeName ?: PrayerAlertMode.ADZAN.name)
                 }.getOrDefault(PrayerAlertMode.ADZAN)
-                if (mode == PrayerAlertMode.SILENT) {
-                    AdzanService.showNormalReminder(context, slot)
-                } else if (mode == PrayerAlertMode.ADZAN) {
-                    val svcIntent = Intent(context, AdzanService::class.java).apply {
-                        action = PrayerScheduler.ACTION_TRIGGER_ADZAN
-                        putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slotKey)
+                when (mode) {
+                    PrayerAlertMode.OFF -> Unit
+                    PrayerAlertMode.SILENT -> AdzanService.showNormalReminder(context, slot)
+                    PrayerAlertMode.NOTIF_ADZAN -> AdzanService.showAdzanNotification(context, slot)
+                    PrayerAlertMode.ADZAN -> {
+                        val svcIntent = Intent(context, AdzanService::class.java).apply {
+                            action = PrayerScheduler.ACTION_TRIGGER_ADZAN
+                            putExtra(PrayerScheduler.EXTRA_SLOT_KEY, slotKey)
+                        }
+                        // Fall back to a normal notification if OEM/background limits block FGS so daily rescheduling still runs.
+                        runCatching { ContextCompat.startForegroundService(context, svcIntent) }
+                            .onFailure { AdzanService.showNormalReminder(context, slot) }
                     }
-                    // Fall back to a normal notification if OEM/background limits block FGS so daily rescheduling still runs.
-                    runCatching { ContextCompat.startForegroundService(context, svcIntent) }
-                        .onFailure { AdzanService.showNormalReminder(context, slot) }
                 }
                 // Schedule the next occurrence immediately so daily alarms never drop.
                 PrayerScheduler.rescheduleAll(context)

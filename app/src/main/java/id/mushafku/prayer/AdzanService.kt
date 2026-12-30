@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
 import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
 import id.mushafku.data.UserStore
@@ -233,6 +234,8 @@ class AdzanService : Service() {
     companion object {
         const val CHANNEL_ID = "adzan_alarm"
         const val REMINDER_CHANNEL_ID = "prayer_reminder"
+        const val NOTIF_ADZAN_REGULAR_CHANNEL_ID = "prayer_notif_adzan_regular_v1"
+        const val NOTIF_ADZAN_FAJR_CHANNEL_ID = "prayer_notif_adzan_fajr_v1"
         const val NOTIF_ID = 4101
         const val REMINDER_NOTIF_ID_BASE = 4200
         const val EXTRA_IS_TEST = "is_test"
@@ -281,10 +284,38 @@ class AdzanService : Service() {
                 }
                 nm.createNotificationChannel(reminder)
             }
+            val notifSoundAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            if (nm.getNotificationChannel(NOTIF_ADZAN_REGULAR_CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    NOTIF_ADZAN_REGULAR_CHANNEL_ID,
+                    context.getString(R.string.notif_channel_adzan_notif_regular),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = context.getString(R.string.notif_channel_adzan_notif_desc)
+                    setSound("android.resource://${context.packageName}/${R.raw.adzan_regular}".toUri(), notifSoundAttrs)
+                    enableVibration(true)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            if (nm.getNotificationChannel(NOTIF_ADZAN_FAJR_CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    NOTIF_ADZAN_FAJR_CHANNEL_ID,
+                    context.getString(R.string.notif_channel_adzan_notif_fajr),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = context.getString(R.string.notif_channel_adzan_notif_desc)
+                    setSound("android.resource://${context.packageName}/${R.raw.adzan_fajr}".toUri(), notifSoundAttrs)
+                    enableVibration(true)
+                }
+                nm.createNotificationChannel(ch)
+            }
         }
 
         fun showImsakReminder(context: Context) =
-            postReminder(context, 4210, "Waktu Imsak", "Sekitar 10 menit menuju Subuh.")
+            postReminder(context, 4210, "Waktu Imsak", "Sekitar 10 menit menuju Subuh.", REMINDER_CHANNEL_ID)
 
         fun showNormalReminder(context: Context, slot: PrayerSlot) =
             postReminder(
@@ -292,9 +323,31 @@ class AdzanService : Service() {
                 REMINDER_NOTIF_ID_BASE + slot.ordinal,
                 "Waktu ${slot.label}",
                 "Saatnya menunaikan sholat ${slot.label}.",
+                REMINDER_CHANNEL_ID,
             )
 
-        private fun postReminder(context: Context, notifId: Int, title: String, text: String) {
+        fun showAdzanNotification(context: Context, slot: PrayerSlot) {
+            val useFajr = slot.isFajr &&
+                UserStore(context).selectedFajrMuazinId == MuazinCatalog.DEFAULT_FAJR_ID
+            val channelId = if (useFajr) NOTIF_ADZAN_FAJR_CHANNEL_ID else NOTIF_ADZAN_REGULAR_CHANNEL_ID
+            postReminder(
+                context,
+                REMINDER_NOTIF_ID_BASE + slot.ordinal,
+                "Waktu ${slot.label}",
+                "Saatnya menunaikan sholat ${slot.label}. Geser untuk hentikan suara.",
+                channelId,
+                highPriority = true,
+            )
+        }
+
+        private fun postReminder(
+            context: Context,
+            notifId: Int,
+            title: String,
+            text: String,
+            channelId: String,
+            highPriority: Boolean = false,
+        ) {
             ensureChannel(context)
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             val openApp = PendingIntent.getActivity(
@@ -305,10 +358,12 @@ class AdzanService : Service() {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val notif = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+            val notif = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_nav_prayer)
                 .setContentTitle(title)
                 .setContentText(text)
+                .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(if (highPriority) NotificationCompat.CATEGORY_EVENT else NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setContentIntent(openApp)
                 .build()

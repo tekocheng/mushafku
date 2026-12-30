@@ -114,12 +114,13 @@ class PrayerAndQiblaTest {
         assertEquals(PrayerAlertMode.ADZAN, migrated[PrayerSlot.MAGHRIB])
 
         val parsed = UserStore.resolveAlarmModes(
-            """{"subuh":"ADZAN","dzuhur":"SILENT","ashar":"BOGUS"}""",
+            """{"subuh":"ADZAN","dzuhur":"SILENT","ashar":"BOGUS","maghrib":"NOTIF_ADZAN"}""",
             setOf("isya"),
         )
         assertEquals(PrayerAlertMode.ADZAN, parsed[PrayerSlot.SUBUH])
         assertEquals(PrayerAlertMode.SILENT, parsed[PrayerSlot.DZUHUR])
         assertEquals(PrayerAlertMode.OFF, parsed[PrayerSlot.ASHAR])
+        assertEquals(PrayerAlertMode.NOTIF_ADZAN, parsed[PrayerSlot.MAGHRIB])
         assertEquals(PrayerAlertMode.OFF, parsed[PrayerSlot.ISYA])
 
         assertEquals(MuazinCatalog.regular.size, MuazinCatalog.regular.map { it.id }.toSet().size)

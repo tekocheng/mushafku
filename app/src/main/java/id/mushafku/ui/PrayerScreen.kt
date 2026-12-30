@@ -328,8 +328,9 @@ fun PrayerScreen(
             }
         }
 
-        val hasAnyAdzan = alarmModes.values.any { it == PrayerAlertMode.ADZAN }
-        if (hasAnyAdzan && !canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val needsExact = imsakReminderEnabled ||
+            alarmModes.values.any { it == PrayerAlertMode.NOTIF_ADZAN || it == PrayerAlertMode.SILENT }
+        if (needsExact && !canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Spacer(Modifier.height(12.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -345,7 +346,7 @@ fun PrayerScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Waktu adzan bisa bergeser beberapa menit tanpa izin alarm presisi.",
+                            "Waktu pengingat bisa bergeser beberapa menit tanpa izin alarm presisi.",
                             style = MaterialTheme.typography.bodySmall,
                             color = extra.onWarningContainer,
                         )
@@ -384,6 +385,7 @@ fun PrayerScreen(
                                 when (mode) {
                                     PrayerAlertMode.OFF -> R.drawable.ic_bell_off
                                     PrayerAlertMode.SILENT -> R.drawable.ic_nav_prayer
+                                    PrayerAlertMode.NOTIF_ADZAN -> R.drawable.ic_volume
                                     PrayerAlertMode.ADZAN -> R.drawable.ic_bell
                                 },
                             ),

@@ -12,7 +12,7 @@ on:
           - debug
         default: release-signed
       version_name:
-        description: "Optional stable versionName override (e.g. 0.7.5); blank uses 0.7.5-ci.<n>.<sha>"
+        description: "Optional stable versionName override (e.g. 0.8.0); blank uses 0.8.0-ci.<n>.<sha>"
         type: string
         default: ""
       publish_release:

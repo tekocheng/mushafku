@@ -33,7 +33,8 @@ enum class PrayerSlot(val key: String, val label: String, val requestCode: Int, 
 enum class PrayerAlertMode(val label: String, val description: String) {
     OFF("Mati", "Tidak ada pengingat"),
     SILENT("Notif saja", "Notifikasi biasa tanpa adzan"),
-    ADZAN("Adzan", "Alarm suara adzan lengkap"),
+    NOTIF_ADZAN("Notif adzan", "Suara adzan bawaan tanpa alarm, berhenti saat digeser"),
+    ADZAN("Alarm adzan", "Alarm suara penuh (menembus mode hening)"),
 }
 
 data class DailySchedule(
