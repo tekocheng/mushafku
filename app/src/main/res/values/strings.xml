@@ -8,6 +8,8 @@
     <string name="notif_channel_adzan_notif_regular">Notif Adzan (Dzuhur–Isya)</string>
     <string name="notif_channel_adzan_notif_fajr">Notif Adzan (Subuh)</string>
     <string name="notif_channel_adzan_notif_desc">Suara adzan bawaan lewat notifikasi tanpa alarm</string>
+    <string name="notif_channel_updates">Pembaruan Aplikasi</string>
+    <string name="notif_channel_updates_desc">Pemberitahuan saat versi baru Mushafku tersedia</string>
     <string name="action_stop_adzan">Hentikan</string>
     <string name="widget_prayer_desc">Jadwal 5 waktu sholat hari ini sesuai lokasi</string>
     <string name="widget_default_city">Jakarta</string>

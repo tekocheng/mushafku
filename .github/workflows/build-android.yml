@@ -15,7 +15,7 @@ on:
           - debug
         default: release-signed
       version_name:
-        description: "Optional stable versionName override (e.g. 0.8.3); blank uses 0.8.3-ci.<n>.<sha>"
+        description: "Optional stable versionName override (e.g. 0.8.4); blank uses 0.8.4-ci.<n>.<sha>"
         type: string
         default: ""
       publish_release:

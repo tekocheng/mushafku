@@ -94,7 +94,8 @@ object AppUpdater {
     private const val DOWNLOAD_PREFIX = "https://github.com/$REPO/releases/download/"
     const val RELEASES_API = "https://api.github.com/repos/$REPO/releases?per_page=20"
     const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
-    const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    const val AUTO_CHECK_INTERVAL_MS = 15L * 60L * 1000L
+    const val AUTO_COLD_START_MIN_INTERVAL_MS = 60L * 1000L
     const val AUTO_RETRY_COOLDOWN_MS = 10L * 60L * 1000L
     private const val MAX_API_JSON_BYTES = 2 * 1024 * 1024
     private const val MAX_SUMS_BYTES = 64 * 1024
@@ -107,20 +108,28 @@ object AppUpdater {
         lastSuccessMillis: Long,
         nowMillis: Long,
         enabled: Boolean,
-    ): Boolean = shouldAutoCheck(lastSuccessMillis, lastFailMillis = 0L, nowMillis = nowMillis, enabled = enabled)
+    ): Boolean = shouldAutoCheck(
+        lastSuccessMillis = lastSuccessMillis,
+        lastFailMillis = 0L,
+        nowMillis = nowMillis,
+        enabled = enabled,
+        coldStart = false,
+    )
 
     fun shouldAutoCheck(
         lastSuccessMillis: Long,
         lastFailMillis: Long,
         nowMillis: Long,
         enabled: Boolean,
+        coldStart: Boolean = false,
     ): Boolean {
         if (!enabled) return false
         val inFailCooldown = lastFailMillis > 0L &&
             nowMillis >= lastFailMillis &&
             nowMillis - lastFailMillis < AUTO_RETRY_COOLDOWN_MS
         if (inFailCooldown) return false
-        return nowMillis < lastSuccessMillis || nowMillis - lastSuccessMillis >= AUTO_CHECK_INTERVAL_MS
+        val interval = if (coldStart) AUTO_COLD_START_MIN_INTERVAL_MS else AUTO_CHECK_INTERVAL_MS
+        return nowMillis < lastSuccessMillis || nowMillis - lastSuccessMillis >= interval
     }
 
     fun findUpdateFromJson(

@@ -127,6 +127,10 @@ class UserStore(context: Context) {
         get() = prefs.getString(KEY_DISMISSED_UPDATE_TAG, null)
         set(value) = prefs.edit { putString(KEY_DISMISSED_UPDATE_TAG, value) }
 
+    var notifiedUpdateTag: String?
+        get() = prefs.getString(KEY_NOTIFIED_UPDATE_TAG, null)
+        set(value) = prefs.edit { putString(KEY_NOTIFIED_UPDATE_TAG, value) }
+
     var setupCompleted: Boolean
         get() = prefs.getBoolean(KEY_SETUP_COMPLETED, false)
         set(value) = prefs.edit { putBoolean(KEY_SETUP_COMPLETED, value) }
@@ -361,6 +365,7 @@ class UserStore(context: Context) {
         private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
         private const val KEY_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
+        private const val KEY_NOTIFIED_UPDATE_TAG = "notified_update_tag"
         private const val KEY_SETUP_COMPLETED = "setup_completed"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"
         private const val KEY_FONT_SIZE = "font_size_preset"

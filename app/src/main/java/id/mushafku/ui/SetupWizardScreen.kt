@@ -795,41 +795,6 @@ fun AudioTestSection(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    onClick = {
-                        if (!hasNotificationPermission(context)) {
-                            onMessage("Aktifkan izin notifikasi terlebih dahulu untuk menguji Notif adzan.")
-                        } else {
-                            AdzanService.showAdzanNotification(context, PrayerSlot.DZUHUR)
-                            onMessage("Notif adzan dikirim. Geser notifikasi untuk menghentikan suara.")
-                        }
-                    },
-                ) {
-                    Text("Uji Notif Adzan")
-                }
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    onClick = {
-                        if (!hasNotificationPermission(context)) {
-                            onMessage("Aktifkan izin notifikasi terlebih dahulu untuk menguji notifikasi biasa.")
-                        } else {
-                            AdzanService.showNormalReminder(context, PrayerSlot.DZUHUR)
-                            onMessage("Notif biasa dikirim.")
-                        }
-                    },
-                ) {
-                    Text("Uji Notif Biasa")
-                }
-            }
 
             HorizontalDivider(color = extra.divider)
 

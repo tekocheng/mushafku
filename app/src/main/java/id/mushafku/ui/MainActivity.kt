@@ -88,6 +88,7 @@ import id.mushafku.data.SavedLocation
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
+import id.mushafku.data.UpdateCheckReceiver
 import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.MuazinCatalog
@@ -121,6 +122,21 @@ private data class MiniPlayerInfo(
 )
 
 class MainActivity : ComponentActivity() {
+    private val openUpdateTick = mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeOpenUpdateIntent(intent)
+    }
+
+    private fun consumeOpenUpdateIntent(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(UpdateCheckReceiver.EXTRA_OPEN_UPDATE, false) == true) {
+            intent.removeExtra(UpdateCheckReceiver.EXTRA_OPEN_UPDATE)
+            openUpdateTick.intValue++
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -129,6 +145,8 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         AdzanService.ensureChannel(this)
+        UpdateCheckReceiver.ensureChannel(this)
+        consumeOpenUpdateIntent(intent)
         setContent {
             val context = LocalContext.current
             val store = remember(context) { AppServices.store(context) }
@@ -173,6 +191,7 @@ class MainActivity : ComponentActivity() {
                             themeMode = themeMode,
                             dynamicColorEnabled = dynamicColor,
                             isIntroVisible = showIntro,
+                            openUpdateTick = openUpdateTick.intValue,
                             onThemeChange = {
                                 themeMode = it
                                 store.themeMode = it
@@ -204,6 +223,7 @@ private fun MushafkuApp(
     themeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
     isIntroVisible: Boolean,
+    openUpdateTick: Int,
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
 ) {
@@ -285,6 +305,23 @@ private fun MushafkuApp(
         val apk = readyUpdateApk ?: return@LaunchedEffect
         launchApkInstaller(context, apk, ::showMessage)
         runtime.consumeReadyUpdateApk()
+    }
+
+    LaunchedEffect(setupCompleted, autoCheckUpdate) {
+        UpdateCheckReceiver.schedule(context, setupCompleted && autoCheckUpdate)
+    }
+
+    var handledOpenUpdateTick by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openUpdateTick) {
+        if (openUpdateTick > handledOpenUpdateTick) {
+            handledOpenUpdateTick = openUpdateTick
+            UpdateCheckReceiver.cancelNotification(context)
+            if (latestFoundUpdate != null) {
+                runtime.showPendingUpdateDialog()
+            } else {
+                runtime.checkForUpdates(BuildConfig.VERSION_NAME, latestUpdateChannel, manual = true)
+            }
+        }
     }
 
     fun syncRepeatMode(

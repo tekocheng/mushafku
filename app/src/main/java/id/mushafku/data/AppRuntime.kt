@@ -85,6 +85,8 @@ class AppRuntime(
     private var updateDownloadJob: Job? = null
     @Volatile
     private var lastUpdateFailMillis: Long = 0L
+    @Volatile
+    private var hasAutoCheckedThisProcess: Boolean = false
 
     fun emitMessage(msg: String) {
         _messages.tryEmit(msg)
@@ -362,14 +364,26 @@ class AppRuntime(
         _checkingUpdate.value = false
         store.updateChannel = ch
         store.dismissedUpdateTag = null
+        store.notifiedUpdateTag = null
         store.lastUpdateCheckMillis = 0L
+        UpdateCheckReceiver.cancelNotification(appContext)
         _latestFoundUpdate.value = null
         _updateStatus.value = null
         _updateIsError.value = false
     }
 
     fun maybeAutoCheckUpdate(currentVersionName: String, channel: UpdateChannel, enabled: Boolean) {
-        if (AppUpdater.shouldAutoCheck(store.lastUpdateCheckMillis, lastUpdateFailMillis, System.currentTimeMillis(), enabled)) {
+        if (!enabled) return
+        val coldStart = !hasAutoCheckedThisProcess
+        val shouldRun = AppUpdater.shouldAutoCheck(
+            lastSuccessMillis = store.lastUpdateCheckMillis,
+            lastFailMillis = lastUpdateFailMillis,
+            nowMillis = System.currentTimeMillis(),
+            enabled = true,
+            coldStart = coldStart,
+        )
+        if (coldStart) hasAutoCheckedThisProcess = true
+        if (shouldRun) {
             checkForUpdates(currentVersionName, channel, manual = false)
         }
     }
@@ -392,6 +406,7 @@ class AppRuntime(
                         _updateStatus.value = "Tersedia ${result.update.tagName}"
                         _updateIsError.value = false
                         if (manual || store.dismissedUpdateTag != result.update.tagName) {
+                            UpdateCheckReceiver.cancelNotification(appContext)
                             _updateError.value = null
                             _availableUpdate.value = result.update
                         }
@@ -399,6 +414,8 @@ class AppRuntime(
                     UpdateCheckResult.UpToDate -> {
                         store.lastUpdateCheckMillis = System.currentTimeMillis()
                         lastUpdateFailMillis = 0L
+                        store.notifiedUpdateTag = null
+                        UpdateCheckReceiver.cancelNotification(appContext)
                         _latestFoundUpdate.value = null
                         _updateStatus.value = "Sudah versi terbaru (${channel.label})"
                         _updateIsError.value = false
@@ -424,6 +441,7 @@ class AppRuntime(
     }
 
     fun showPendingUpdateDialog() {
+        UpdateCheckReceiver.cancelNotification(appContext)
         _latestFoundUpdate.value?.let {
             _updateError.value = null
             _availableUpdate.value = it
@@ -433,6 +451,7 @@ class AppRuntime(
     fun dismissUpdateDialog() {
         if (_updateDownloadProgress.value != null) return
         _availableUpdate.value?.let { store.dismissedUpdateTag = it.tagName }
+        UpdateCheckReceiver.cancelNotification(appContext)
         _availableUpdate.value = null
     }
 

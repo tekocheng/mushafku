@@ -38,12 +38,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.size
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.mushafku.R
@@ -68,6 +72,7 @@ import id.mushafku.data.AppServices
 import id.mushafku.data.CityPreset
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.UserStore
+import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.IslamicCalendar
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
@@ -121,6 +126,32 @@ fun PrayerScreen(
     var viewModeName by rememberSaveable { mutableStateOf(PrayerViewMode.TODAY.name) }
     val viewMode = remember(viewModeName) {
         PrayerViewMode.entries.firstOrNull { it.name == viewModeName } ?: PrayerViewMode.TODAY
+    }
+    val adzanRunning by AdzanService.isRunning.collectAsState()
+    val adzanLabel by AdzanService.activeLabel.collectAsState()
+    val currentAdzanLabel by rememberUpdatedState(adzanLabel)
+    var startedTestInDialog by remember { mutableStateOf(false) }
+    val isTestAdzanRunning = adzanRunning && adzanLabel?.startsWith("Uji ") == true
+
+    LaunchedEffect(adzanRunning) {
+        if (!adzanRunning) startedTestInDialog = false
+    }
+
+    val stopTestAdzanIfNeeded: () -> Unit = {
+        val label = currentAdzanLabel
+        if (label?.startsWith("Uji ") == true || (startedTestInDialog && label == null)) {
+            AdzanService.stop(context)
+            startedTestInDialog = false
+        }
+    }
+
+    val closeModePicker: () -> Unit = {
+        stopTestAdzanIfNeeded()
+        modePickerSlot = null
+    }
+
+    DisposableEffect(context) {
+        onDispose { stopTestAdzanIfNeeded() }
     }
 
     LifecycleResumeEffect(context) {
@@ -529,54 +560,96 @@ fun PrayerScreen(
     if (activeSlot != null) {
         val currentMode = alarmModes[activeSlot] ?: PrayerAlertMode.OFF
         val selectMode: (PrayerAlertMode) -> Unit = { option ->
-            modePickerSlot = null
-            if (option != PrayerAlertMode.OFF) {
-                runWithNotifPermission { onSetAlarmMode(activeSlot, option) }
-            } else {
-                onSetAlarmMode(activeSlot, option)
+            when (option) {
+                PrayerAlertMode.OFF -> {
+                    stopTestAdzanIfNeeded()
+                    AdzanService.cancelReminder(context, activeSlot)
+                    onSetAlarmMode(activeSlot, option)
+                    modePickerSlot = null
+                }
+                PrayerAlertMode.SILENT -> runWithNotifPermission {
+                    stopTestAdzanIfNeeded()
+                    onSetAlarmMode(activeSlot, option)
+                    AdzanService.cancelReminder(context, activeSlot)
+                    AdzanService.showNormalReminder(context, activeSlot)
+                    onMessage("Contoh notif biasa ${activeSlot.label} dikirim.")
+                }
+                PrayerAlertMode.NOTIF_ADZAN -> runWithNotifPermission {
+                    stopTestAdzanIfNeeded()
+                    onSetAlarmMode(activeSlot, option)
+                    AdzanService.cancelReminder(context, activeSlot)
+                    AdzanService.showAdzanNotification(context, activeSlot)
+                    onMessage("Contoh notif adzan ${activeSlot.label} dikirim. Geser untuk hentikan.")
+                }
+                PrayerAlertMode.ADZAN -> runWithNotifPermission {
+                    onSetAlarmMode(activeSlot, option)
+                    AdzanService.cancelReminder(context, activeSlot)
+                    val started = AdzanService.startTest(context, activeSlot)
+                    startedTestInDialog = started
+                    if (!started) {
+                        onMessage("Gagal memulai uji adzan. Periksa izin notifikasi.")
+                    }
+                }
             }
         }
         AlertDialog(
-            onDismissRequest = { modePickerSlot = null },
+            onDismissRequest = closeModePicker,
             title = { Text("Pengingat ${activeSlot.label}") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    PrayerAlertMode.entries.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .selectable(
+                    Text(
+                        "Pilih opsi untuk langsung menguji notifikasi atau suaranya.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    Column(modifier = Modifier.selectableGroup()) {
+                        PrayerAlertMode.entries.forEach { option ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .selectable(
+                                        selected = option == currentMode,
+                                        role = Role.RadioButton,
+                                        onClick = { selectMode(option) },
+                                    )
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
                                     selected = option == currentMode,
-                                    role = Role.RadioButton,
-                                    onClick = { selectMode(option) },
+                                    onClick = null,
                                 )
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = option == currentMode,
-                                onClick = null,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    if (option == PrayerAlertMode.NOTIF_ADZAN && usingCustomRegularMuazin) {
-                                        "${option.description}. Muazin unduhan hanya dipakai di Alarm adzan."
-                                    } else {
-                                        option.description
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        if (option == PrayerAlertMode.NOTIF_ADZAN && usingCustomRegularMuazin) {
+                                            "${option.description}. Muazin unduhan hanya dipakai di Alarm adzan."
+                                        } else {
+                                            option.description
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             },
+            dismissButton = if (isTestAdzanRunning) {
+                {
+                    TextButton(onClick = stopTestAdzanIfNeeded) {
+                        Text("Hentikan")
+                    }
+                }
+            } else {
+                null
+            },
             confirmButton = {
-                TextButton(onClick = { modePickerSlot = null }) { Text("Tutup") }
+                TextButton(onClick = closeModePicker) { Text("Tutup") }
             },
         )
     }

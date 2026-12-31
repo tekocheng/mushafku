@@ -893,7 +893,7 @@ private fun AboutAndUpdateContent(
         Column {
             DisplayToggleRow(
                 title = "Cek update otomatis",
-                subtitle = "Setiap 6 jam saat aplikasi dibuka.",
+                subtitle = "Saat dibuka (jeda 15 mnt) dan tiap 6 jam di background.",
                 checked = autoCheckUpdate,
                 onCheckedChange = onAutoCheckUpdateChange,
             )

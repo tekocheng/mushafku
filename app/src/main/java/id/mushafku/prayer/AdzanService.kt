@@ -365,6 +365,11 @@ class AdzanService : Service() {
             )
         }
 
+        fun cancelReminder(context: Context, slot: PrayerSlot) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            nm.cancel(REMINDER_NOTIF_ID_BASE + slot.ordinal)
+        }
+
         private fun postReminder(
             context: Context,
             notifId: Int,

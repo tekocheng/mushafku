@@ -3,6 +3,7 @@ package id.mushafku
 import id.mushafku.data.AppUpdater
 import id.mushafku.data.ParsedVersion
 import id.mushafku.data.UpdateChannel
+import id.mushafku.data.UpdateCheckReceiver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -137,9 +138,27 @@ class AppUpdaterTest {
         val now = 10L * 60L * 60L * 1000L
         assertFalse(AppUpdater.shouldAutoCheck(0L, now, enabled = false))
         assertTrue(AppUpdater.shouldAutoCheck(0L, now, enabled = true))
-        assertFalse(AppUpdater.shouldAutoCheck(now - 5L * 60L * 60L * 1000L, now, enabled = true))
+        assertFalse(AppUpdater.shouldAutoCheck(now - (AppUpdater.AUTO_CHECK_INTERVAL_MS - 60_000L), now, enabled = true))
         assertTrue(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS, now, enabled = true))
         assertTrue(AppUpdater.shouldAutoCheck(now + 60_000L, now, enabled = true))
+        assertFalse(
+            AppUpdater.shouldAutoCheck(
+                lastSuccessMillis = now - 30_000L,
+                lastFailMillis = 0L,
+                nowMillis = now,
+                enabled = true,
+                coldStart = true,
+            ),
+        )
+        assertTrue(
+            AppUpdater.shouldAutoCheck(
+                lastSuccessMillis = now - AppUpdater.AUTO_COLD_START_MIN_INTERVAL_MS,
+                lastFailMillis = 0L,
+                nowMillis = now,
+                enabled = true,
+                coldStart = true,
+            ),
+        )
         assertFalse(AppUpdater.shouldAutoCheck(0L, lastFailMillis = now - 60_000L, nowMillis = now, enabled = true))
         assertTrue(
             AppUpdater.shouldAutoCheck(
@@ -149,6 +168,10 @@ class AppUpdaterTest {
                 enabled = true,
             ),
         )
+        assertTrue(UpdateCheckReceiver.shouldPostNotification("v0.8.4-ci.1.aaa", notifiedTag = null, dismissedTag = null))
+        assertFalse(UpdateCheckReceiver.shouldPostNotification("v0.8.4-ci.1.aaa", notifiedTag = "v0.8.4-ci.1.aaa", dismissedTag = null))
+        assertFalse(UpdateCheckReceiver.shouldPostNotification("v0.8.4-ci.1.aaa", notifiedTag = null, dismissedTag = "v0.8.4-ci.1.aaa"))
+        assertTrue(UpdateCheckReceiver.shouldPostNotification("v0.8.4-ci.2.bbb", notifiedTag = "v0.8.4-ci.1.aaa", dismissedTag = "v0.8.4-ci.1.aaa"))
         assertEquals(
             "Perbaikan bug widget",
             AppUpdater.cleanReleaseNotes("**Perbaikan** bug widget\n**Full Changelog**: https://github.com/x/y/compare/a...b"),
