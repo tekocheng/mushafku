@@ -544,9 +544,7 @@ private fun VoicesSettingsContent(
 ) {
     val context = LocalContext.current
     val extra = LocalExtraColors.current
-    var availableMuazins by remember {
-        mutableStateOf(MuazinCatalog.regular.filter { it.isBundled }.map { it.id }.toSet())
-    }
+    var availableMuazins by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(context, muazinRev) {
         availableMuazins = withContext(Dispatchers.IO) {
             MuazinCatalog.regular
@@ -591,7 +589,8 @@ private fun VoicesSettingsContent(
         ) {
             Column(modifier = Modifier.selectableGroup()) {
                 MuazinCatalog.regular.forEachIndexed { idx, muazin ->
-                    val available = muazin.id in availableMuazins
+                    val muazinLoaded = availableMuazins != null
+                    val available = muazin.isBundled || (availableMuazins?.contains(muazin.id) == true)
                     val progress = muazinProgress[muazin.id]
                     val selected = muazin.id == selectedRegularMuazinId
                     val rowModifier = if (available) {
@@ -607,7 +606,7 @@ private fun VoicesSettingsContent(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clickable(enabled = progress == null) { onDownloadMuazin(muazin) }
+                            .clickable(enabled = muazinLoaded && progress == null) { onDownloadMuazin(muazin) }
                     }
                     Row(
                         modifier = rowModifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -633,7 +632,7 @@ private fun VoicesSettingsContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (!muazin.isBundled) {
+                        if (!muazin.isBundled && muazinLoaded) {
                             when {
                                 progress != null -> IconButton(
                                     onClick = { onCancelMuazinDownload(muazin) },

@@ -3,6 +3,8 @@ package id.mushafku.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.util.Locale
@@ -12,6 +14,8 @@ val AppJson = Json { ignoreUnknownKeys = true }
 
 class QuranRepository(context: Context) {
     private val appContext = context.applicationContext
+
+    private val cacheMutex = Mutex()
 
     @Volatile
     private var cachedIndex: List<SurahSummary>? = null
@@ -32,8 +36,11 @@ class QuranRepository(context: Context) {
 
     suspend fun getIndex(): List<SurahSummary> = withContext(Dispatchers.IO) {
         cachedIndex?.let { return@withContext it }
-        val text = appContext.assets.open("quran/index.json").bufferedReader().use { it.readText() }
-        AppJson.decodeFromString<List<SurahSummary>>(text).also { cachedIndex = it }
+        cacheMutex.withLock {
+            cachedIndex?.let { return@withLock it }
+            val text = appContext.assets.open("quran/index.json").bufferedReader().use { it.readText() }
+            AppJson.decodeFromString<List<SurahSummary>>(text).also { cachedIndex = it }
+        }
     }
 
     suspend fun getSurah(number: Int): SurahDetail = withContext(Dispatchers.IO) {
@@ -58,14 +65,20 @@ class QuranRepository(context: Context) {
 
     suspend fun getCities(): List<CityPreset> = withContext(Dispatchers.IO) {
         cachedCities?.let { return@withContext it }
-        val text = appContext.assets.open("cities.json").bufferedReader().use { it.readText() }
-        AppJson.decodeFromString<List<CityPreset>>(text).also { cachedCities = it }
+        cacheMutex.withLock {
+            cachedCities?.let { return@withLock it }
+            val text = appContext.assets.open("cities.json").bufferedReader().use { it.readText() }
+            AppJson.decodeFromString<List<CityPreset>>(text).also { cachedCities = it }
+        }
     }
 
     suspend fun getDailyQuotes(): List<DailyQuote> = withContext(Dispatchers.IO) {
         cachedQuotes?.let { return@withContext it }
-        val text = appContext.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
-        AppJson.decodeFromString<List<DailyQuote>>(text).also { cachedQuotes = it }
+        cacheMutex.withLock {
+            cachedQuotes?.let { return@withLock it }
+            val text = appContext.assets.open("daily_quotes.json").bufferedReader().use { it.readText() }
+            AppJson.decodeFromString<List<DailyQuote>>(text).also { cachedQuotes = it }
+        }
     }
 
     private class SearchableAyat(
@@ -85,30 +98,33 @@ class QuranRepository(context: Context) {
 
     private suspend fun ensureSearchIndex(): List<SearchableAyat> {
         cachedSearchIndex?.let { return it }
-        val built = ArrayList<SearchableAyat>(6236)
-        for (number in 1..114) {
-            coroutineContext.ensureActive()
-            val fileName = String.format(Locale.ROOT, "quran/surah/%03d.json", number)
-            val raw = appContext.assets.open(fileName).bufferedReader().use { it.readText() }
-            val detail = AppJson.decodeFromString<SurahDetail>(raw)
-            for (ayat in detail.ayat) {
-                built.add(
-                    SearchableAyat(
-                        surahNumber = detail.nomor,
-                        surahName = detail.namaLatin,
-                        ayatNumber = ayat.nomorAyat,
-                        teksArab = ayat.teksArab,
-                        teksLatin = ayat.teksLatin,
-                        teksIndonesia = ayat.teksIndonesia,
-                        indoLower = ayat.teksIndonesia.lowercase(Locale.ROOT),
-                        latinNorm = normalizeLatinSearch(ayat.teksLatin),
-                        arabNorm = normalizeArabicSearch(ayat.teksArab),
-                    ),
-                )
+        return cacheMutex.withLock {
+            cachedSearchIndex?.let { return@withLock it }
+            val built = ArrayList<SearchableAyat>(6236)
+            for (number in 1..114) {
+                coroutineContext.ensureActive()
+                val fileName = String.format(Locale.ROOT, "quran/surah/%03d.json", number)
+                val raw = appContext.assets.open(fileName).bufferedReader().use { it.readText() }
+                val detail = AppJson.decodeFromString<SurahDetail>(raw)
+                for (ayat in detail.ayat) {
+                    built.add(
+                        SearchableAyat(
+                            surahNumber = detail.nomor,
+                            surahName = detail.namaLatin,
+                            ayatNumber = ayat.nomorAyat,
+                            teksArab = ayat.teksArab,
+                            teksLatin = ayat.teksLatin,
+                            teksIndonesia = ayat.teksIndonesia,
+                            indoLower = ayat.teksIndonesia.lowercase(Locale.ROOT),
+                            latinNorm = normalizeLatinSearch(ayat.teksLatin),
+                            arabNorm = normalizeArabicSearch(ayat.teksArab),
+                        ),
+                    )
+                }
             }
+            cachedSearchIndex = built
+            built
         }
-        cachedSearchIndex = built
-        return built
     }
 
     suspend fun searchQuran(query: String, limit: Int = 40): List<AyatSearchHit> =

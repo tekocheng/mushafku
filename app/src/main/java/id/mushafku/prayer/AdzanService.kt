@@ -20,7 +20,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import id.mushafku.R
 import id.mushafku.audio.QuranPlaybackService
-import id.mushafku.data.UserStore
+import id.mushafku.data.AppServices
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,7 +126,7 @@ class AdzanService : Service() {
     }
 
     private fun playSelectedAdzan(slot: PrayerSlot) {
-        val store = UserStore(this)
+        val store = AppServices.store(this)
         val fajrChoice = MuazinCatalog.fajrById(store.selectedFajrMuazinId)
         if (slot.isFajr && fajrChoice.id == MuazinCatalog.DEFAULT_FAJR_ID) {
             playRawAdzan(R.raw.adzan_fajr)
@@ -190,7 +190,8 @@ class AdzanService : Service() {
             }
             player.setOnCompletionListener { stopAndCleanup() }
             player.setOnErrorListener { _, _, _ ->
-                stopAndCleanup()
+                // Defer stop so we do not release the MediaPlayer dispatching this callback.
+                mainHandler.post { if (!isStopping) stopAndCleanup() }
                 true
             }
             mainHandler.postDelayed(prepareWatchdog, PREPARE_TIMEOUT_MS)
@@ -353,7 +354,7 @@ class AdzanService : Service() {
 
         fun showAdzanNotification(context: Context, slot: PrayerSlot) {
             val useFajr = slot.isFajr &&
-                MuazinCatalog.fajrById(UserStore(context).selectedFajrMuazinId).id == MuazinCatalog.DEFAULT_FAJR_ID
+                MuazinCatalog.fajrById(AppServices.store(context).selectedFajrMuazinId).id == MuazinCatalog.DEFAULT_FAJR_ID
             val channelId = if (useFajr) NOTIF_ADZAN_FAJR_CHANNEL_ID else NOTIF_ADZAN_REGULAR_CHANNEL_ID
             postReminder(
                 context,

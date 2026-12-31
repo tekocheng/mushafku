@@ -13,8 +13,8 @@ import com.batoulapps.adhan2.PrayerAdjustments
 import com.batoulapps.adhan2.PrayerTimes
 import com.batoulapps.adhan2.Qibla
 import com.batoulapps.adhan2.data.DateComponents
+import id.mushafku.data.AppServices
 import id.mushafku.data.SavedLocation
-import id.mushafku.data.UserStore
 import id.mushafku.ui.MainActivity
 import java.time.Instant
 import java.time.LocalDate
@@ -162,7 +162,7 @@ object PrayerScheduler {
         if (todayTime > nowMillis + 5_000L) todayTime else tomorrowTime
 
     fun rescheduleAll(context: Context) {
-        val store = UserStore(context)
+        val store = AppServices.store(context)
         val location = store.savedLocation
         val modes = store.getAlarmModes()
         val offsetMin = store.prayerOffsetMinutes

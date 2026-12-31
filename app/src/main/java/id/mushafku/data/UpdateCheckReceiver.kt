@@ -120,7 +120,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                 return
             }
             am.setInexactRepeating(
-                AlarmManager.RTC_WAKEUP,
+                AlarmManager.RTC,
                 System.currentTimeMillis() + CHECK_INTERVAL_MS,
                 CHECK_INTERVAL_MS,
                 pi,

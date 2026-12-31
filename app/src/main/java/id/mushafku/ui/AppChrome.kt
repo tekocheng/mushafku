@@ -576,8 +576,10 @@ suspend fun resolveSingleLocation(context: Context): Location? = suspendCancella
     val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
         .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
 
+    val minLastKnownTimeMs = System.currentTimeMillis() - 60L * 60L * 1000L
     val bestLastKnown = providers
         .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+        .filter { it.hasAccuracy() && it.time >= minLastKnownTimeMs }
         .minByOrNull { it.accuracy }
 
     if (providers.isEmpty()) {

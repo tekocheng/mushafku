@@ -119,7 +119,9 @@ fun PrayerScreen(
     var resumeTick by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
     var modePickerSlot by remember { mutableStateOf<PrayerSlot?>(null) }
-    var pendingNotifAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingNotifKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingNotifSlotKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingNotifGranted by rememberSaveable { mutableStateOf(false) }
     var gpsLoading by remember { mutableStateOf(false) }
     var canExact by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
     var isResumed by remember { mutableStateOf(true) }
@@ -185,24 +187,76 @@ fun PrayerScreen(
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val action = pendingNotifAction
-        pendingNotifAction = null
-        if (granted && action != null) {
-            action()
-        } else if (!granted) {
+        if (granted) {
+            pendingNotifGranted = true
+        } else {
+            pendingNotifKind = null
+            pendingNotifSlotKey = null
             onMessage("Aktifkan izin notifikasi untuk menampilkan pengingat sholat.")
         }
     }
 
     val store = remember(context) { AppServices.store(context) }
-    val runWithNotifPermission: (() -> Unit) -> Unit = { action ->
+    val applyAlertMode: (PrayerSlot, PrayerAlertMode) -> Unit = { slot, option ->
+        when (option) {
+            PrayerAlertMode.OFF -> {
+                stopTestAdzanIfNeeded()
+                AdzanService.cancelReminder(context, slot)
+                onSetAlarmMode(slot, option)
+                modePickerSlot = null
+            }
+            PrayerAlertMode.SILENT -> {
+                stopTestAdzanIfNeeded()
+                onSetAlarmMode(slot, option)
+                AdzanService.cancelReminder(context, slot)
+                AdzanService.showNormalReminder(context, slot)
+                onMessage("Contoh notif biasa ${slot.label} dikirim.")
+            }
+            PrayerAlertMode.NOTIF_ADZAN -> {
+                stopTestAdzanIfNeeded()
+                onSetAlarmMode(slot, option)
+                AdzanService.cancelReminder(context, slot)
+                AdzanService.showAdzanNotification(context, slot)
+                onMessage("Contoh notif adzan ${slot.label} dikirim. Geser untuk hentikan.")
+            }
+            PrayerAlertMode.ADZAN -> {
+                onSetAlarmMode(slot, option)
+                AdzanService.cancelReminder(context, slot)
+                val started = AdzanService.startTest(context, slot)
+                startedTestInDialog = started
+                if (!started) {
+                    onMessage("Gagal memulai uji adzan. Periksa izin notifikasi.")
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pendingNotifGranted) {
+        if (!pendingNotifGranted) return@LaunchedEffect
+        val kind = pendingNotifKind
+        val slotKey = pendingNotifSlotKey
+        pendingNotifGranted = false
+        pendingNotifKind = null
+        pendingNotifSlotKey = null
+        when {
+            kind == "IMSAK" -> onImsakReminderChange(true)
+            kind != null && slotKey != null -> {
+                val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: return@LaunchedEffect
+                val mode = PrayerAlertMode.entries.firstOrNull { it.name == kind } ?: return@LaunchedEffect
+                applyAlertMode(slot, mode)
+            }
+        }
+    }
+
+    val runWithNotifPermission: (String, String?, () -> Unit) -> Unit = { kind, slotKey, action ->
         if (!hasNotificationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (shouldOpenSettingsForPermission(context, Manifest.permission.POST_NOTIFICATIONS, store.hasAskedPermission(UserStore.PERM_NOTIFICATIONS))) {
                 onMessage("Buka Setelan Notifikasi untuk mengaktifkan pengingat sholat.")
                 openAppNotificationSettings(context)
             } else {
                 store.markPermissionAsked(UserStore.PERM_NOTIFICATIONS)
-                pendingNotifAction = action
+                pendingNotifKind = kind
+                pendingNotifSlotKey = slotKey
                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         } else {
@@ -317,7 +371,17 @@ fun PrayerScreen(
                             if (hasFine || hasCoarse) {
                                 gpsLoading = true
                                 onRequestGps { gpsLoading = false }
+                            } else if (
+                                shouldOpenSettingsForPermission(
+                                    context,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    store.hasAskedPermission(UserStore.PERM_LOCATION),
+                                )
+                            ) {
+                                onMessage("Izin lokasi ditolak permanen. Aktifkan di Setelan aplikasi atau pilih kota manual.")
+                                openAppDetailsSettings(context)
                             } else {
+                                store.markPermissionAsked(UserStore.PERM_LOCATION)
                                 locationPermissionLauncher.launch(
                                     arrayOf(
                                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -543,7 +607,7 @@ fun PrayerScreen(
                     checked = imsakReminderEnabled,
                     onCheckedChange = { enabled ->
                         if (enabled) {
-                            runWithNotifPermission { onImsakReminderChange(true) }
+                            runWithNotifPermission("IMSAK", null) { onImsakReminderChange(true) }
                         } else {
                             onImsakReminderChange(false)
                         }
@@ -560,35 +624,11 @@ fun PrayerScreen(
     if (activeSlot != null) {
         val currentMode = alarmModes[activeSlot] ?: PrayerAlertMode.OFF
         val selectMode: (PrayerAlertMode) -> Unit = { option ->
-            when (option) {
-                PrayerAlertMode.OFF -> {
-                    stopTestAdzanIfNeeded()
-                    AdzanService.cancelReminder(context, activeSlot)
-                    onSetAlarmMode(activeSlot, option)
-                    modePickerSlot = null
-                }
-                PrayerAlertMode.SILENT -> runWithNotifPermission {
-                    stopTestAdzanIfNeeded()
-                    onSetAlarmMode(activeSlot, option)
-                    AdzanService.cancelReminder(context, activeSlot)
-                    AdzanService.showNormalReminder(context, activeSlot)
-                    onMessage("Contoh notif biasa ${activeSlot.label} dikirim.")
-                }
-                PrayerAlertMode.NOTIF_ADZAN -> runWithNotifPermission {
-                    stopTestAdzanIfNeeded()
-                    onSetAlarmMode(activeSlot, option)
-                    AdzanService.cancelReminder(context, activeSlot)
-                    AdzanService.showAdzanNotification(context, activeSlot)
-                    onMessage("Contoh notif adzan ${activeSlot.label} dikirim. Geser untuk hentikan.")
-                }
-                PrayerAlertMode.ADZAN -> runWithNotifPermission {
-                    onSetAlarmMode(activeSlot, option)
-                    AdzanService.cancelReminder(context, activeSlot)
-                    val started = AdzanService.startTest(context, activeSlot)
-                    startedTestInDialog = started
-                    if (!started) {
-                        onMessage("Gagal memulai uji adzan. Periksa izin notifikasi.")
-                    }
+            if (option == PrayerAlertMode.OFF) {
+                applyAlertMode(activeSlot, option)
+            } else {
+                runWithNotifPermission(option.name, activeSlot.key) {
+                    applyAlertMode(activeSlot, option)
                 }
             }
         }

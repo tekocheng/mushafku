@@ -14,8 +14,8 @@ import android.view.View
 import android.widget.RemoteViews
 import id.mushafku.R
 import id.mushafku.data.AppJson
+import id.mushafku.data.AppServices
 import id.mushafku.data.DailyQuote
-import id.mushafku.data.UserStore
 
 class PrayerWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -119,7 +119,7 @@ class PrayerWidgetProvider : AppWidgetProvider() {
             }.getOrNull()
 
         private fun buildViewsAndNextBoundary(context: Context, minHeightDp: Int): Pair<RemoteViews, Long> {
-            val store = UserStore(context)
+            val store = AppServices.store(context)
             val location = store.savedLocation
             val offsetMin = store.prayerOffsetMinutes
             val now = System.currentTimeMillis()

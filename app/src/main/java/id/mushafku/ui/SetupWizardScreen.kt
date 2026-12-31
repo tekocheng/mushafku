@@ -113,10 +113,15 @@ fun SetupWizardScreen(
     var step by rememberSaveable { mutableIntStateOf(0) }
     var showCityDialog by rememberSaveable { mutableStateOf(false) }
     var gpsLoading by remember { mutableStateOf(false) }
-    var pendingEnableAllAlarms by remember { mutableStateOf(false) }
+    var pendingEnableAllAlarms by rememberSaveable { mutableStateOf(false) }
+    val stopTestAdzanIfRunning = {
+        if (AdzanService.activeLabel.value?.startsWith("Uji ") == true) {
+            AdzanService.stop(context)
+        }
+    }
 
     BackHandler(enabled = step > 0) {
-        if (step == TOTAL_STEPS - 1) AdzanService.stop(context)
+        if (step == TOTAL_STEPS - 1) stopTestAdzanIfRunning()
         step--
     }
 
@@ -170,7 +175,7 @@ fun SetupWizardScreen(
                 )
                 TextButton(
                     onClick = {
-                        AdzanService.stop(context)
+                        stopTestAdzanIfRunning()
                         onFinish()
                     },
                 ) {
@@ -342,7 +347,7 @@ fun SetupWizardScreen(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     onClick = {
-                        if (step == TOTAL_STEPS - 1) AdzanService.stop(context)
+                        if (step == TOTAL_STEPS - 1) stopTestAdzanIfRunning()
                         step--
                     },
                 ) {
@@ -359,7 +364,7 @@ fun SetupWizardScreen(
                     if (step < TOTAL_STEPS - 1) {
                         step++
                     } else {
-                        AdzanService.stop(context)
+                        stopTestAdzanIfRunning()
                         onFinish()
                     }
                 },

@@ -516,6 +516,8 @@ private fun MushafkuApp(
         missingMessage: String,
         toggleIfSame: Boolean = true,
     ) {
+        playJob?.cancel()
+        playJob = null
         val mc = requireController() ?: return
         if (mc.currentMediaItem?.mediaId == mediaId) {
             if (toggleIfSame) togglePlayPause(mc) else mc.play()

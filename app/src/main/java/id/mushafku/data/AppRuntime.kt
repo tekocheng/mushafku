@@ -81,6 +81,20 @@ class AppRuntime(
     private val audioJobs = mutableMapOf<String, Job>()
     private val muazinJobs = mutableMapOf<String, Job>()
     private val batchJobs = mutableMapOf<String, Job>()
+    private val deletingPrefixes = mutableMapOf<String, Int>()
+
+    private fun isDeleting(key: String): Boolean =
+        deletingPrefixes.keys.any { key.startsWith(it) }
+
+    private suspend fun withDeletingPrefix(prefix: String, block: suspend () -> Unit) {
+        deletingPrefixes[prefix] = (deletingPrefixes[prefix] ?: 0) + 1
+        try {
+            block()
+        } finally {
+            val left = (deletingPrefixes[prefix] ?: 1) - 1
+            if (left <= 0) deletingPrefixes.remove(prefix) else deletingPrefixes[prefix] = left
+        }
+    }
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     @Volatile
@@ -110,7 +124,7 @@ class AppRuntime(
         failurePrefix: String,
         download: suspend ((Float) -> Unit) -> Result<*>,
     ) {
-        if (audioJobs.containsKey(key)) return
+        if (audioJobs.containsKey(key) || isDeleting(key)) return
         _downloadProgress.update { it + (key to 0f) }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val currentJob = coroutineContext[Job]
@@ -188,36 +202,40 @@ class AppRuntime(
         val key = "$qariId:${surah.nomor}"
         val prefix = "$key:"
         scope.launch {
-            batchJobs.remove(key)?.let {
-                _batchAyahStatus.update { map -> map - key }
-                it.cancel()
-                it.join()
+            withDeletingPrefix(prefix) {
+                batchJobs.remove(key)?.let {
+                    _batchAyahStatus.update { map -> map - key }
+                    it.cancel()
+                    it.join()
+                }
+                cancelAudioJobsMatching { it.startsWith(prefix) }
+                val deleted = downloader.deleteSurahAyahs(qariId, surah.nomor)
+                _audioRevision.update { it + 1 }
+                emitMessage(
+                    if (deleted) "Audio per ayat ${surah.namaLatin} dihapus."
+                    else "Gagal menghapus audio per ayat ${surah.namaLatin}.",
+                )
             }
-            cancelAudioJobsMatching { it.startsWith(prefix) }
-            val deleted = downloader.deleteSurahAyahs(qariId, surah.nomor)
-            _audioRevision.update { it + 1 }
-            emitMessage(
-                if (deleted) "Audio per ayat ${surah.namaLatin} dihapus."
-                else "Gagal menghapus audio per ayat ${surah.namaLatin}.",
-            )
         }
     }
 
     fun deleteQariAudio(qariId: String) {
         val prefix = "$qariId:"
         scope.launch {
-            val matchingBatches = batchJobs.entries.filter { it.key.startsWith(prefix) }
-            matchingBatches.forEach { (key, job) ->
-                batchJobs.remove(key)
-                _batchAyahStatus.update { it - key }
-                job.cancel()
+            withDeletingPrefix(prefix) {
+                val matchingBatches = batchJobs.entries.filter { it.key.startsWith(prefix) }
+                matchingBatches.forEach { (key, job) ->
+                    batchJobs.remove(key)
+                    _batchAyahStatus.update { it - key }
+                    job.cancel()
+                }
+                matchingBatches.forEach { it.value.join() }
+                cancelAudioJobsMatching { it.startsWith(prefix) }
+                val deleted = downloader.deleteQari(qariId)
+                _audioRevision.update { it + 1 }
+                val name = QariCatalog.byId(qariId).name
+                emitMessage(if (deleted) "Audio $name dihapus." else "Gagal menghapus audio $name.")
             }
-            matchingBatches.forEach { it.value.join() }
-            cancelAudioJobsMatching { it.startsWith(prefix) }
-            val deleted = downloader.deleteQari(qariId)
-            _audioRevision.update { it + 1 }
-            val name = QariCatalog.byId(qariId).name
-            emitMessage(if (deleted) "Audio $name dihapus." else "Gagal menghapus audio $name.")
         }
     }
 
@@ -230,6 +248,7 @@ class AppRuntime(
             emitMessage("Unduhan per ayat dibatalkan.")
             return
         }
+        if (isDeleting("$key:")) return
         val fullUrl = surah.audioFull[qariId] ?: run {
             emitMessage("Tautan audio surat tidak tersedia.")
             return

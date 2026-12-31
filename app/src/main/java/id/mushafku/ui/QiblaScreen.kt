@@ -97,8 +97,8 @@ fun QiblaScreen(
     val heading = compass.headingDegrees
     val delta = heading?.let { HeadingMath.shortestAngleDelta(it, qiblaDeg.toFloat()) }
     val turnAbs = delta?.let { abs(it).roundToInt() }
-    val isInitializing = heading == null && compass.accuracy == CompassAccuracy.INITIALIZING
-    val isUnavailable = heading == null && !isInitializing
+    val isInitializing = heading == null && compass.accuracy != CompassAccuracy.UNAVAILABLE
+    val isUnavailable = compass.accuracy == CompassAccuracy.UNAVAILABLE
 
     var aligned by remember { mutableStateOf(false) }
     LaunchedEffect(heading, qiblaDeg) {

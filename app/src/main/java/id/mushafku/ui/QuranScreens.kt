@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -609,21 +608,21 @@ private fun highlightQuery(
     fg: Color,
 ): AnnotatedString {
     if (query.isEmpty()) return AnnotatedString(text)
-    val lowerText = text.lowercase(Locale.ROOT)
-    val lowerQuery = query.lowercase(Locale.ROOT)
-    var idx = lowerText.indexOf(lowerQuery)
+    var idx = text.indexOf(query, startIndex = 0, ignoreCase = true)
     if (idx < 0) return AnnotatedString(text)
     return buildAnnotatedString {
         var cursor = 0
         while (idx >= 0) {
             append(text.substring(cursor, idx))
+            val end = (idx + query.length).coerceAtMost(text.length)
             withStyle(SpanStyle(background = bg, color = fg, fontWeight = FontWeight.SemiBold)) {
-                append(text.substring(idx, idx + query.length))
+                append(text.substring(idx, end))
             }
-            cursor = idx + query.length
-            idx = lowerText.indexOf(lowerQuery, cursor)
+            cursor = end
+            if (cursor >= text.length) break
+            idx = text.indexOf(query, startIndex = cursor, ignoreCase = true)
         }
-        append(text.substring(cursor))
+        if (cursor < text.length) append(text.substring(cursor))
     }
 }
 
@@ -1365,7 +1364,6 @@ fun SurahReaderScreen(
                 visible = showFullControls,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
                     .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 20.dp + bottomExtraPadding),
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
