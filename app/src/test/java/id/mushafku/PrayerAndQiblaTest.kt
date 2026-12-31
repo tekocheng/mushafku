@@ -261,4 +261,56 @@ class PrayerAndQiblaTest {
         assertNull(playingAyatForSurah("01:1:3", "05", 1))
         assertNull(playingAyatForSurah("05:2:3", "05", 1))
     }
+
+    @Test
+    fun backupValidationSearchNormalizationAndDisposeGuardWork() {
+        assertTrue(id.mushafku.ui.shouldSaveLastReadOnDispose(exitingSurah = 1, activeSurah = 0))
+        assertTrue(id.mushafku.ui.shouldSaveLastReadOnDispose(exitingSurah = 1, activeSurah = 1))
+        assertFalse(id.mushafku.ui.shouldSaveLastReadOnDispose(exitingSurah = 1, activeSurah = 2))
+
+        assertEquals(
+            "بسم الله الرحمن الرحيم",
+            id.mushafku.data.QuranRepository.normalizeArabicSearch("بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ \u08D6"),
+        )
+        assertEquals(
+            "bismillahirrahmanirrahimi",
+            id.mushafku.data.QuranRepository.normalizeLatinSearch("Bismillāhir-raḥmānir-raḥīm(i)."),
+        )
+        assertEquals(
+            "alhamdu lillahi",
+            id.mushafku.data.QuranRepository.normalizeLatinSearch("Al-ḥamdu  lillāhi"),
+        )
+
+        val validJson = """
+            {
+              "version": 1,
+              "bookmarks": [
+                {"surah": 1, "surahName": "Al-Fatihah", "ayat": 1, "previewArab": "بِسْمِ"},
+                {"surah": 1, "surahName": "Al-Fatihah", "ayat": 1, "previewArab": "dup"},
+                {"surah": 999, "surahName": "Bad", "ayat": 1, "previewArab": "x"}
+              ],
+              "lastReadSurah": 2,
+              "lastReadAyat": 255,
+              "savedLocation": {"label": "Bandung", "lat": -6.9175, "lon": 107.6191, "tz": "Asia/Jakarta", "isGps": false},
+              "prayerOffsetMinutes": 42
+            }
+        """.trimIndent()
+        val parsed = UserStore.parseAndValidateBackup(validJson)
+        assertEquals(1, parsed.bookmarks.size)
+        assertEquals(2, parsed.lastReadSurah)
+        assertEquals(255, parsed.lastReadAyat)
+        assertEquals(10, parsed.prayerOffsetMinutes)
+        assertEquals("Bandung", parsed.savedLocation?.label)
+
+        val badLocJson = """{"version":1,"savedLocation":{"label":"Bad","lat":999.0,"lon":0.0,"tz":"Asia/Jakarta"}}"""
+        assertNull(UserStore.parseAndValidateBackup(badLocJson).savedLocation)
+
+        var badVersionThrew = false
+        try {
+            UserStore.parseAndValidateBackup("""{"version":99}""")
+        } catch (_: IllegalArgumentException) {
+            badVersionThrew = true
+        }
+        assertTrue(badVersionThrew)
+    }
 }

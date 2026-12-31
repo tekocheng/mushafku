@@ -2,7 +2,9 @@ package id.mushafku.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -23,6 +25,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +49,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -102,10 +106,13 @@ enum class AppTab(val label: String, val iconRes: Int) {
 
 // Bar height above system navigation bar: 52dp min item + 8dp row padding + 28dp outer padding + 8dp clearance.
 private val FloatingBarClearance = 96.dp
+val MiniPlayerClearance = 76.dp
 
 @Composable
-fun floatingBarBottomSpace(): Dp =
-    FloatingBarClearance + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+fun floatingBarBottomSpace(showMiniPlayer: Boolean = false): Dp =
+    FloatingBarClearance +
+        (if (showMiniPlayer) MiniPlayerClearance else 0.dp) +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /**
  * Floating expanding pill navigation bar modeled after KernelSU-Next (GPL-3.0):
@@ -404,12 +411,107 @@ fun UpdateChannelSegmentedRow(
     }
 }
 
+@Composable
+fun GlobalMiniPlayer(
+    title: String,
+    subtitle: String,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onOpen: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .padding(horizontal = 16.dp),
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 2.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(onClick = onOpen)
+                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (isBuffering) "Memuat audio... · $subtitle" else subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                    contentDescription = if (isPlaying) "Jeda murottal" else "Putar murottal",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            IconButton(onClick = onStop) {
+                Icon(
+                    painterResource(R.drawable.ic_close),
+                    contentDescription = "Hentikan murottal",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 fun openExactAlarmSettings(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
         data = "package:${context.packageName}".toUri()
     }
     runCatching { context.startActivity(intent) }
+}
+
+fun openAppNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    if (runCatching { context.startActivity(intent) }.isFailure) {
+        openAppDetailsSettings(context)
+    }
+}
+
+fun openAppDetailsSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = "package:${context.packageName}".toUri()
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+fun shouldOpenSettingsForPermission(
+    context: Context,
+    permission: String,
+    askedBefore: Boolean,
+): Boolean {
+    if (!askedBefore) return false
+    val activity = context.findActivity() ?: return false
+    return !activity.shouldShowRequestPermissionRationale(permission)
 }
 
 fun hasNotificationPermission(context: Context): Boolean {

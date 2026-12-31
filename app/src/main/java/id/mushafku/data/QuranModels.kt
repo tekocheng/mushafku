@@ -92,4 +92,6 @@ data class AyatSearchHit(
     val surahName: String,
     val ayatNumber: Int,
     val textIndonesia: String,
+    val matchField: String = "Terjemahan",
+    val snippet: String = textIndonesia,
 )

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -65,6 +66,7 @@ private val IdQiblaLocale: Locale = Locale.forLanguageTag("id-ID")
 fun QiblaScreen(
     location: SavedLocation,
     isActive: Boolean = true,
+    bottomClearance: Dp = floatingBarBottomSpace(),
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -411,7 +413,7 @@ fun QiblaScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(bottom = floatingBarBottomSpace()),
+            modifier = Modifier.fillMaxWidth().padding(bottom = bottomClearance),
         )
     }
 }

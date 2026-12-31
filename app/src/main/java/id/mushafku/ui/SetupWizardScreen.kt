@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.mushafku.R
+import id.mushafku.data.AppServices
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.CityPreset
 import id.mushafku.data.QariCatalog
@@ -60,6 +61,7 @@ import id.mushafku.data.SavedLocation
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
+import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.PrayerAlertMode
@@ -81,6 +83,7 @@ fun SetupWizardScreen(
     updateChannel: UpdateChannel,
     location: SavedLocation,
     cities: List<CityPreset>,
+    citiesError: String? = null,
     alarmModes: Map<PrayerSlot, PrayerAlertMode>,
     alFatihah: SurahSummary?,
     selectedQariId: String,
@@ -104,6 +107,7 @@ fun SetupWizardScreen(
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val store = remember(context) { AppServices.store(context) }
     val extra = LocalExtraColors.current
 
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -208,7 +212,17 @@ fun SetupWizardScreen(
                         if (hasFine || hasCoarse) {
                             gpsLoading = true
                             onRequestGps { gpsLoading = false }
+                        } else if (
+                            shouldOpenSettingsForPermission(
+                                context,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                store.hasAskedPermission(UserStore.PERM_LOCATION),
+                            )
+                        ) {
+                            onMessage("Izin lokasi ditolak permanen. Aktifkan di Setelan aplikasi atau pilih kota manual.")
+                            openAppDetailsSettings(context)
                         } else {
+                            store.markPermissionAsked(UserStore.PERM_LOCATION)
                             locationPermissionLauncher.launch(
                                 arrayOf(
                                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -227,15 +241,39 @@ fun SetupWizardScreen(
                     allAlarmsEnabled = alarmModes.values.all { it == PrayerAlertMode.ADZAN },
                     onRequestNotif = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            if (
+                                shouldOpenSettingsForPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                    store.hasAskedPermission(UserStore.PERM_NOTIFICATIONS),
+                                )
+                            ) {
+                                onMessage("Buka Setelan Notifikasi untuk mengaktifkan izin.")
+                                openAppNotificationSettings(context)
+                            } else {
+                                store.markPermissionAsked(UserStore.PERM_NOTIFICATIONS)
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
                     },
                     onOpenExactSettings = { openExactAlarmSettings(context) },
                     onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
                     onToggleAllAlarms = { checked ->
                         if (checked && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            pendingEnableAllAlarms = true
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            if (
+                                shouldOpenSettingsForPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                    store.hasAskedPermission(UserStore.PERM_NOTIFICATIONS),
+                                )
+                            ) {
+                                onMessage("Aktifkan izin notifikasi di Setelan aplikasi terlebih dahulu.")
+                                openAppNotificationSettings(context)
+                            } else {
+                                store.markPermissionAsked(UserStore.PERM_NOTIFICATIONS)
+                                pendingEnableAllAlarms = true
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         } else {
                             onSetAllAlarms(checked)
                         }
@@ -334,6 +372,7 @@ fun SetupWizardScreen(
     if (showCityDialog) {
         CityPickerDialog(
             cities = cities,
+            citiesError = citiesError,
             onSelectCity = { city ->
                 onSelectCity(city)
                 showCityDialog = false
@@ -471,8 +510,9 @@ private fun WizardLocationStep(
 }
 
 @Composable
-internal fun PermissionsChecklist() {
+internal fun PermissionsChecklist(onMessage: (String) -> Unit = {}) {
     val context = LocalContext.current
+    val store = remember(context) { AppServices.store(context) }
     var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     var exactAllowed by remember { mutableStateOf(PrayerScheduler.canScheduleExact(context)) }
     var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
@@ -494,7 +534,19 @@ internal fun PermissionsChecklist() {
         batteryAllowed = batteryAllowed,
         onRequestNotif = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if (
+                    shouldOpenSettingsForPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                        store.hasAskedPermission(UserStore.PERM_NOTIFICATIONS),
+                    )
+                ) {
+                    onMessage("Buka Setelan Notifikasi untuk mengaktifkan izin.")
+                    openAppNotificationSettings(context)
+                } else {
+                    store.markPermissionAsked(UserStore.PERM_NOTIFICATIONS)
+                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
         },
         onOpenExactSettings = { openExactAlarmSettings(context) },
@@ -741,6 +793,41 @@ fun AudioTestSection(
                     ) {
                         Text("Adzan Subuh")
                     }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = {
+                        if (!hasNotificationPermission(context)) {
+                            onMessage("Aktifkan izin notifikasi terlebih dahulu untuk menguji Notif adzan.")
+                        } else {
+                            AdzanService.showAdzanNotification(context, PrayerSlot.DZUHUR)
+                            onMessage("Notif adzan dikirim. Geser notifikasi untuk menghentikan suara.")
+                        }
+                    },
+                ) {
+                    Text("Uji Notif Adzan")
+                }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = {
+                        if (!hasNotificationPermission(context)) {
+                            onMessage("Aktifkan izin notifikasi terlebih dahulu untuk menguji notifikasi biasa.")
+                        } else {
+                            AdzanService.showNormalReminder(context, PrayerSlot.DZUHUR)
+                            onMessage("Notif biasa dikirim.")
+                        }
+                    },
+                ) {
+                    Text("Uji Notif Biasa")
                 }
             }
 

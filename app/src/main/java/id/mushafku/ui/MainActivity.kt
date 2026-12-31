@@ -5,8 +5,6 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -48,9 +46,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,35 +75,32 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import id.mushafku.BuildConfig
 import id.mushafku.audio.QuranPlaybackService
+import id.mushafku.data.AppRuntime
 import id.mushafku.data.AppServices
-import id.mushafku.data.AppUpdater
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.AudioPlaybackMode
-import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.CityPreset
 import id.mushafku.data.DailyQuote
+import id.mushafku.data.FontSizePreset
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SavedLocation
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
-import id.mushafku.data.UpdateCheckResult
 import id.mushafku.data.UserStore
 import id.mushafku.prayer.AdzanService
 import id.mushafku.prayer.MuazinCatalog
-import id.mushafku.prayer.MuazinInfo
 import id.mushafku.prayer.PrayerAlertMode
-import id.mushafku.prayer.PrayerScheduler
-import id.mushafku.prayer.PrayerWidgetProvider
+import id.mushafku.prayer.PrayerCalculator
 import id.mushafku.ui.theme.MushafkuTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
@@ -114,6 +109,14 @@ data class PlaybackState(
     val mediaId: String? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+)
+
+private data class MiniPlayerInfo(
+    val qariId: String,
+    val surah: Int,
+    val ayat: Int?,
+    val title: String,
+    val subtitle: String,
 )
 
 class MainActivity : ComponentActivity() {
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val store = remember(context) { AppServices.store(context) }
             val repo = remember(context) { AppServices.repo(context) }
             val downloader = remember(context) { AppServices.downloader(context) }
+            val runtime = remember(context) { AppServices.runtime(context) }
 
             var themeMode by remember { mutableStateOf(store.themeMode) }
             var dynamicColor by remember { mutableStateOf(store.dynamicColorEnabled) }
@@ -164,6 +168,7 @@ class MainActivity : ComponentActivity() {
                             store = store,
                             repo = repo,
                             downloader = downloader,
+                            runtime = runtime,
                             themeMode = themeMode,
                             dynamicColorEnabled = dynamicColor,
                             isIntroVisible = showIntro,
@@ -194,6 +199,7 @@ private fun MushafkuApp(
     store: UserStore,
     repo: QuranRepository,
     downloader: AudioDownloader,
+    runtime: AppRuntime,
     themeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
     isIntroVisible: Boolean,
@@ -203,11 +209,11 @@ private fun MushafkuApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val bookmarksListState = rememberLazyListState()
 
     var activeTabName by rememberSaveable { mutableStateOf(AppTab.QURAN.name) }
     val activeTab = AppTab.entries.firstOrNull { it.name == activeTabName } ?: AppTab.QURAN
+    var returnTabName by rememberSaveable { mutableStateOf<String?>(null) }
     var tabTapSeq by remember { mutableIntStateOf(0) }
     var openSurahNum by rememberSaveable { mutableIntStateOf(0) }
     var openSurahAyat by rememberSaveable { mutableIntStateOf(0) }
@@ -220,9 +226,10 @@ private fun MushafkuApp(
     var cities by remember { mutableStateOf<List<CityPreset>>(emptyList()) }
     var dailyQuotes by remember { mutableStateOf<List<DailyQuote>>(emptyList()) }
     var indexError by remember { mutableStateOf<String?>(null) }
+    var citiesError by remember { mutableStateOf<String?>(null) }
 
     var selectedQariId by remember { mutableStateOf(store.selectedQariId) }
-    var selectedRegularMuazinId by remember { mutableStateOf(store.selectedRegularMuazinId) }
+    val selectedRegularMuazinId by runtime.selectedRegularMuazinId.collectAsState()
     var selectedFajrMuazinId by remember { mutableStateOf(store.selectedFajrMuazinId) }
     var bookmarks by remember { mutableStateOf(store.getBookmarks()) }
     var lastRead by remember { mutableStateOf(store.lastRead) }
@@ -230,26 +237,22 @@ private fun MushafkuApp(
     var alarmModes by remember { mutableStateOf(store.getAlarmModes()) }
     var prayerOffsetMinutes by remember { mutableIntStateOf(store.prayerOffsetMinutes) }
     var imsakReminderEnabled by remember { mutableStateOf(store.imsakReminderEnabled) }
-    var audioRevision by remember { mutableIntStateOf(0) }
-    var muazinRev by remember { mutableIntStateOf(0) }
-    val downloadProgress = remember { mutableStateMapOf<String, Float>() }
-    val audioJobs = remember { mutableMapOf<String, Job>() }
-    val muazinProgress = remember { mutableStateMapOf<String, Float>() }
-    val muazinJobs = remember { mutableMapOf<String, Job>() }
-    val batchAyahStatus = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
-    val batchJobs = remember { mutableMapOf<String, Job>() }
+    val audioRevision by runtime.audioRevision.collectAsState()
+    val muazinRev by runtime.muazinRev.collectAsState()
+    val downloadProgress by runtime.downloadProgress.collectAsState()
+    val muazinProgress by runtime.muazinProgress.collectAsState()
+    val batchAyahStatus by runtime.batchAyahStatus.collectAsState()
 
     var updateChannel by remember { mutableStateOf(store.updateChannel) }
     var autoCheckUpdate by remember { mutableStateOf(store.autoCheckUpdate) }
-    var checkingUpdate by remember { mutableStateOf(false) }
-    var updateStatus by remember { mutableStateOf<String?>(null) }
-    var updateIsError by remember { mutableStateOf(false) }
-    var latestFoundUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
-    var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
-    var updateDownloadProgress by remember { mutableStateOf<Float?>(null) }
-    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
-    var updateCheckJob by remember { mutableStateOf<Job?>(null) }
-    var updateError by remember { mutableStateOf<String?>(null) }
+    val checkingUpdate by runtime.checkingUpdate.collectAsState()
+    val updateStatus by runtime.updateStatus.collectAsState()
+    val updateIsError by runtime.updateIsError.collectAsState()
+    val latestFoundUpdate by runtime.latestFoundUpdate.collectAsState()
+    val availableUpdate by runtime.availableUpdate.collectAsState()
+    val updateDownloadProgress by runtime.updateDownloadProgress.collectAsState()
+    val updateError by runtime.updateError.collectAsState()
+    val readyUpdateApk by runtime.readyUpdateApk.collectAsState()
     var playJob by remember { mutableStateOf<Job?>(null) }
     var gpsJob by remember { mutableStateOf<Job?>(null) }
     var setupCompleted by remember { mutableStateOf(store.setupCompleted) }
@@ -264,17 +267,31 @@ private fun MushafkuApp(
     var playback by remember { mutableStateOf(PlaybackState()) }
     val latestOpenSurahNum by rememberUpdatedState(openSurahNum)
     val latestUpdateChannel by rememberUpdatedState(updateChannel)
+    val latestAudioPlaybackMode by rememberUpdatedState(audioPlaybackMode)
+
+    fun showMessage(msg: String) {
+        runtime.emitMessage(msg)
+    }
+
+    LaunchedEffect(runtime) {
+        runtime.messages.collect { msg ->
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(readyUpdateApk) {
+        val apk = readyUpdateApk ?: return@LaunchedEffect
+        launchApkInstaller(context, apk, ::showMessage)
+        runtime.consumeReadyUpdateApk()
+    }
 
     fun syncRepeatMode(
         mc: MediaController,
-        mode: AudioPlaybackMode = audioPlaybackMode,
+        mode: AudioPlaybackMode = latestAudioPlaybackMode,
         itemCount: Int = mc.mediaItemCount,
     ) {
         mc.repeatMode = resolveRepeatMode(mode, itemCount)
-    }
-
-    LaunchedEffect(controller, audioPlaybackMode) {
-        controller?.let { syncRepeatMode(it, audioPlaybackMode) }
     }
 
     DisposableEffect(context) {
@@ -318,20 +335,15 @@ private fun MushafkuApp(
                                 scope.launch {
                                     val hasFull = withContext(Dispatchers.IO) { downloader.isDownloaded(qari, surahNum) }
                                     if (hasFull) {
-                                        snackbar.currentSnackbarData?.dismiss()
-                                        snackbar.showSnackbar("Memutar audio full offline (tanpa highlight per ayat).")
+                                        showMessage("Memutar audio full offline (tanpa highlight per ayat).")
                                     } else {
                                         playback = playback.copy(isPlaying = false, isBuffering = false)
-                                        snackbar.currentSnackbarData?.dismiss()
-                                        snackbar.showSnackbar("Gagal memutar audio. Periksa koneksi atau unduh untuk offline.")
+                                        showMessage("Gagal memutar audio. Periksa koneksi atau unduh untuk offline.")
                                     }
                                 }
                             } else {
                                 playback = playback.copy(isPlaying = false, isBuffering = false)
-                                scope.launch {
-                                    snackbar.currentSnackbarData?.dismiss()
-                                    snackbar.showSnackbar("Gagal memutar audio. Periksa koneksi atau unduh untuk offline.")
-                                }
+                                showMessage("Gagal memutar audio. Periksa koneksi atau unduh untuk offline.")
                             }
                         }
                     }
@@ -348,7 +360,6 @@ private fun MushafkuApp(
             ContextCompat.getMainExecutor(context),
         )
         onDispose {
-            mainHandler.removeCallbacksAndMessages(null)
             controller?.let { mc -> attachedListener?.let(mc::removeListener) }
             MediaController.releaseFuture(future)
             controller = null
@@ -361,31 +372,44 @@ private fun MushafkuApp(
             if (MuazinCatalog.isAvailableOffline(context, MuazinCatalog.regularById(stored))) {
                 stored
             } else {
-                // Reset restored preference when its downloaded MP3 was excluded from backup.
-                store.selectedRegularMuazinId = MuazinCatalog.DEFAULT_REGULAR_ID
+                // Reset preference when its downloaded MP3 is missing on disk.
                 MuazinCatalog.DEFAULT_REGULAR_ID
             }
         }
-        selectedRegularMuazinId = validMuazin
-        runCatching {
-            surahIndex = repo.getIndex()
-            cities = repo.getCities()
-            dailyQuotes = repo.getDailyQuotes()
-        }.onFailure {
-            indexError = "Gagal memuat data Al-Qur'an lokal: ${it.message}"
+        if (validMuazin != selectedRegularMuazinId) {
+            runtime.setSelectedRegularMuazinId(validMuazin)
         }
-    }
-
-    fun showMessage(msg: String) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(msg)
+        try {
+            surahIndex = repo.getIndex()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            indexError = "Gagal memuat data Al-Qur'an lokal: ${e.message}"
+        }
+        try {
+            cities = repo.getCities()
+            citiesError = null
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            citiesError = "Gagal memuat daftar kota lokal: ${e.message}"
+        }
+        try {
+            dailyQuotes = repo.getDailyQuotes()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            dailyQuotes = emptyList()
         }
     }
 
     fun closeReader() {
         openSurahNum = 0
         openSurahAyat = 0
+        returnTabName?.let {
+            activeTabName = it
+            returnTabName = null
+        }
     }
 
     fun selectQari(id: String) {
@@ -395,76 +419,20 @@ private fun MushafkuApp(
 
     fun rescheduleIfActive() {
         if (imsakReminderEnabled || alarmModes.values.any { it != PrayerAlertMode.OFF }) {
-            PrayerScheduler.rescheduleAll(context)
+            runtime.rescheduleAndRefreshWidget(reschedule = true, updateWidget = false)
         }
     }
 
     fun changeUpdateChannel(ch: UpdateChannel) {
-        updateCheckJob?.cancel()
-        updateCheckJob = null
-        checkingUpdate = false
         updateChannel = ch
-        store.updateChannel = ch
-        store.dismissedUpdateTag = null
-        store.lastUpdateCheckMillis = 0L
-        latestFoundUpdate = null
-        updateStatus = null
-        updateIsError = false
-    }
-
-    fun runUpdateCheck(manual: Boolean, channel: UpdateChannel = updateChannel) {
-        if (checkingUpdate) return
-        checkingUpdate = true
-        updateIsError = false
-        updateStatus = if (manual) "Memeriksa update (${channel.label})..." else updateStatus
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val currentJob = coroutineContext[Job]
-            try {
-                val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME, channel)
-                if (updateCheckJob !== currentJob || channel != latestUpdateChannel) return@launch
-                when (result) {
-                    is UpdateCheckResult.UpdateFound -> {
-                        store.lastUpdateCheckMillis = System.currentTimeMillis()
-                        latestFoundUpdate = result.update
-                        updateStatus = "Tersedia ${result.update.tagName}"
-                        updateIsError = false
-                        if (manual || store.dismissedUpdateTag != result.update.tagName) {
-                            updateError = null
-                            availableUpdate = result.update
-                        }
-                    }
-                    UpdateCheckResult.UpToDate -> {
-                        store.lastUpdateCheckMillis = System.currentTimeMillis()
-                        latestFoundUpdate = null
-                        updateStatus = "Sudah versi terbaru (${channel.label})"
-                        updateIsError = false
-                        if (manual) showMessage("Versi Anda sudah terbaru.")
-                    }
-                    is UpdateCheckResult.Failed -> {
-                        // Do not stamp lastUpdateCheckMillis on failure so auto-check retries once back online.
-                        updateStatus = result.message
-                        updateIsError = true
-                        if (manual) showMessage(result.message)
-                    }
-                }
-            } finally {
-                if (updateCheckJob === currentJob) {
-                    checkingUpdate = false
-                    updateCheckJob = null
-                }
-            }
-        }
-        updateCheckJob = job
-        job.start()
+        runtime.changeUpdateChannel(ch)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, setupCompleted, autoCheckUpdate, updateChannel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && setupCompleted &&
-                AppUpdater.shouldAutoCheck(store.lastUpdateCheckMillis, System.currentTimeMillis(), autoCheckUpdate)
-            ) {
-                runUpdateCheck(manual = false)
+            if (event == Lifecycle.Event.ON_RESUME && setupCompleted) {
+                runtime.maybeAutoCheckUpdate(BuildConfig.VERSION_NAME, latestUpdateChannel, autoCheckUpdate)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -584,6 +552,7 @@ private fun MushafkuApp(
         qariId: String,
         startAyat: Int = 1,
         toggleIfSameSurah: Boolean = true,
+        autoPlay: Boolean = true,
     ) {
         val mc = requireController() ?: return
         val activeId = mc.currentMediaItem?.mediaId
@@ -625,12 +594,28 @@ private fun MushafkuApp(
             val targetId = "$qariId:${surah.nomor}:$startAyat"
             val startIndex = resolvePlaylistStartIndex(items.map { it.mediaId }, targetId)
             currentMc.setMediaItems(items, startIndex, 0L)
-            syncRepeatMode(currentMc, itemCount = items.size)
+            syncRepeatMode(currentMc, mode = latestAudioPlaybackMode, itemCount = items.size)
             currentMc.prepare()
-            currentMc.play()
+            if (autoPlay) currentMc.play()
         }
         playJob = job
         job.start()
+    }
+
+    LaunchedEffect(controller, audioPlaybackMode) {
+        val mc = controller ?: return@LaunchedEffect
+        if (audioPlaybackMode == AudioPlaybackMode.REPEAT_SURAH && mc.mediaItemCount == 1) {
+            val parts = mc.currentMediaItem?.mediaId?.split(":")
+            val qari = parts?.getOrNull(0)
+            val surahNum = parts?.getOrNull(1)?.toIntOrNull()
+            val ayat = parts?.getOrNull(2)?.toIntOrNull()
+            val surah = surahNum?.let { n -> surahIndex.firstOrNull { it.nomor == n } }
+            if (parts?.size == 3 && qari != null && surah != null && ayat != null) {
+                playSurahPlaylist(surah, qari, startAyat = ayat, toggleIfSameSurah = false, autoPlay = mc.playWhenReady)
+                return@LaunchedEffect
+            }
+        }
+        syncRepeatMode(mc, audioPlaybackMode)
     }
 
     fun playOrToggleAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
@@ -664,122 +649,28 @@ private fun MushafkuApp(
         job.start()
     }
 
-    fun startAudioDownload(
-        key: String,
-        successMessage: String?,
-        failurePrefix: String,
-        download: suspend ((Float) -> Unit) -> Result<*>,
-    ) {
-        if (audioJobs.containsKey(key)) return
-        downloadProgress[key] = 0f
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val currentJob = coroutineContext[Job]
-            try {
-                val result = download { p ->
-                    mainHandler.post {
-                        if (audioJobs[key] === currentJob) downloadProgress[key] = p
-                    }
-                }
-                if (audioJobs[key] === currentJob) {
-                    result.onSuccess {
-                        audioRevision++
-                        if (successMessage != null) showMessage(successMessage)
-                    }.onFailure { err ->
-                        showMessage("$failurePrefix: ${err.message ?: "kesalahan jaringan"}")
-                    }
-                }
-            } finally {
-                if (audioJobs[key] === currentJob) {
-                    audioJobs.remove(key)
-                    downloadProgress.remove(key)
-                }
-            }
-        }
-        audioJobs[key] = job
-        job.start()
-    }
-
-    fun cancelAudioDownload(key: String) {
-        val job = audioJobs.remove(key) ?: return
-        job.cancel()
-        downloadProgress.remove(key)
-        showMessage("Unduhan dibatalkan.")
-    }
-
-    suspend fun cancelJobsMatching(predicate: (String) -> Boolean) {
-        val toCancel = audioJobs.entries.filter { predicate(it.key) }
-        toCancel.forEach { (key, job) ->
-            audioJobs.remove(key)
-            downloadProgress.remove(key)
-            job.cancel()
-        }
-        toCancel.forEach { it.value.join() }
-    }
-
     fun deleteSurahAudio(qariId: String, surah: SurahSummary) {
         val key = "$qariId:${surah.nomor}"
         if (hasQueuedItemMatching { it == key }) clearPlayback()
-        scope.launch {
-            cancelJobsMatching { it == key }
-            val deleted = downloader.deleteSurah(qariId, surah.nomor)
-            audioRevision++
-            showMessage(
-                if (deleted) "Audio full ${surah.namaLatin} dihapus."
-                else "Gagal menghapus audio full ${surah.namaLatin}.",
-            )
-        }
+        runtime.deleteSurahAudio(qariId, surah)
     }
 
     fun deleteAyahAudio(qariId: String, surah: SurahSummary, ayat: Int) {
         val key = "$qariId:${surah.nomor}:$ayat"
         if (hasQueuedItemMatching { it == key }) clearPlayback()
-        scope.launch {
-            cancelJobsMatching { it == key }
-            val deleted = downloader.deleteAyah(qariId, surah.nomor, ayat)
-            audioRevision++
-            showMessage(
-                if (deleted) "Audio ayat $ayat dihapus."
-                else "Gagal menghapus audio ayat $ayat.",
-            )
-        }
+        runtime.deleteAyahAudio(qariId, surah, ayat)
     }
 
     fun deleteAllAyahsAudio(qariId: String, surah: SurahSummary) {
         val prefix = "$qariId:${surah.nomor}:"
         if (hasQueuedItemMatching { it.startsWith(prefix) }) clearPlayback()
-        scope.launch {
-            batchJobs.remove("$qariId:${surah.nomor}")?.let {
-                batchAyahStatus.remove("$qariId:${surah.nomor}")
-                it.cancel()
-                it.join()
-            }
-            cancelJobsMatching { it.startsWith(prefix) }
-            val deleted = downloader.deleteSurahAyahs(qariId, surah.nomor)
-            audioRevision++
-            showMessage(
-                if (deleted) "Audio per ayat ${surah.namaLatin} dihapus."
-                else "Gagal menghapus audio per ayat ${surah.namaLatin}.",
-            )
-        }
+        runtime.deleteAllAyahsAudio(qariId, surah)
     }
 
     fun deleteQariAudio(qariId: String) {
         val prefix = "$qariId:"
         if (hasQueuedItemMatching { it.startsWith(prefix) }) clearPlayback()
-        scope.launch {
-            val matchingBatches = batchJobs.entries.filter { it.key.startsWith(prefix) }
-            matchingBatches.forEach { (key, job) ->
-                batchJobs.remove(key)
-                batchAyahStatus.remove(key)
-                job.cancel()
-            }
-            matchingBatches.forEach { it.value.join() }
-            cancelJobsMatching { it.startsWith(prefix) }
-            val deleted = downloader.deleteQari(qariId)
-            audioRevision++
-            val name = QariCatalog.byId(qariId).name
-            showMessage(if (deleted) "Audio $name dihapus." else "Gagal menghapus audio $name.")
-        }
+        runtime.deleteQariAudio(qariId)
     }
 
     fun downloadAyah(surah: SurahSummary, ayatNumber: Int, qariId: String) {
@@ -787,76 +678,11 @@ private fun MushafkuApp(
             showMessage("Tautan audio ayat tidak tersedia.")
             return
         }
-        startAudioDownload(
+        runtime.startAudioDownload(
             key = "$qariId:${surah.nomor}:$ayatNumber",
             successMessage = null,
             failurePrefix = "Unduhan ayat $ayatNumber gagal",
         ) { onProgress -> downloader.downloadAyah(qariId, surah.nomor, ayatNumber, url, onProgress) }
-    }
-
-    fun toggleBatchAyahs(surah: SurahSummary, qariId: String) {
-        val key = "$qariId:${surah.nomor}"
-        val active = batchJobs.remove(key)
-        if (active != null) {
-            active.cancel()
-            batchAyahStatus.remove(key)
-            showMessage("Unduhan per ayat dibatalkan.")
-            return
-        }
-        val fullUrl = surah.audioFull[qariId] ?: run {
-            showMessage("Tautan audio surat tidak tersedia.")
-            return
-        }
-        val total = surah.jumlahAyat
-        batchAyahStatus[key] = 0 to total
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val currentJob = coroutineContext[Job]
-            var done = 0
-            var failed = 0
-            var consecutiveFailed = 0
-            var abortedOffline = false
-            try {
-                val offlineAyahs = withContext(Dispatchers.IO) {
-                    downloader.downloadedAyahNumbers(qariId, surah.nomor)
-                }.toMutableSet()
-                done = offlineAyahs.size
-                if (batchJobs[key] === currentJob) batchAyahStatus[key] = done to total
-                for (ayat in 1..total) {
-                    if (ayat in offlineAyahs) continue
-                    val url = QariCatalog.ayahAudioUrl(fullUrl, surah.nomor, ayat) ?: continue
-                    val res = downloader.downloadAyah(qariId, surah.nomor, ayat, url) {}
-                    if (res.isSuccess) {
-                        offlineAyahs.add(ayat)
-                        done++
-                        consecutiveFailed = 0
-                        if (done % 10 == 0) audioRevision++
-                        if (batchJobs[key] === currentJob) batchAyahStatus[key] = done to total
-                    } else {
-                        failed++
-                        consecutiveFailed++
-                        if (consecutiveFailed >= 3) {
-                            abortedOffline = true
-                            break
-                        }
-                    }
-                }
-                showMessage(
-                    when {
-                        abortedOffline -> "Berhenti setelah 3 kali gagal berturut-turut. Periksa koneksi."
-                        failed == 0 -> "Semua ayat ${surah.namaLatin} siap offline."
-                        else -> "$done/$total ayat terunduh, $failed gagal."
-                    },
-                )
-            } finally {
-                audioRevision++
-                if (batchJobs[key] === currentJob) {
-                    batchJobs.remove(key)
-                    batchAyahStatus.remove(key)
-                }
-            }
-        }
-        batchJobs[key] = job
-        job.start()
     }
 
     fun downloadSurah(surah: SurahSummary, qariId: String) {
@@ -864,83 +690,18 @@ private fun MushafkuApp(
             showMessage("Tautan audio surat tidak tersedia.")
             return
         }
-        startAudioDownload(
+        runtime.startAudioDownload(
             key = "$qariId:${surah.nomor}",
             successMessage = "${surah.namaLatin} siap diputar offline.",
             failurePrefix = "Unduhan gagal",
         ) { onProgress -> downloader.download(qariId, surah.nomor, url, onProgress) }
     }
 
-    fun downloadMuazin(muazin: MuazinInfo) {
-        val url = muazin.downloadUrl ?: return
-        if (muazinJobs.containsKey(muazin.id)) return
-        muazinProgress[muazin.id] = 0f
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val currentJob = coroutineContext[Job]
-            try {
-                val target = MuazinCatalog.localFile(context, muazin.id)
-                val res = downloader.downloadToTarget(target, url) { p ->
-                    mainHandler.post {
-                        if (muazinJobs[muazin.id] === currentJob) muazinProgress[muazin.id] = p
-                    }
-                }
-                if (muazinJobs[muazin.id] === currentJob) {
-                    res.onSuccess {
-                        muazinRev++
-                        selectedRegularMuazinId = muazin.id
-                        store.selectedRegularMuazinId = muazin.id
-                        showMessage("${muazin.name} siap digunakan.")
-                    }.onFailure { err ->
-                        showMessage("Unduhan gagal: ${err.message ?: "kesalahan jaringan"}")
-                    }
-                }
-            } finally {
-                if (muazinJobs[muazin.id] === currentJob) {
-                    muazinJobs.remove(muazin.id)
-                    muazinProgress.remove(muazin.id)
-                }
-            }
-        }
-        muazinJobs[muazin.id] = job
-        job.start()
-    }
-
-    fun cancelMuazinDownload(muazin: MuazinInfo) {
-        val job = muazinJobs.remove(muazin.id) ?: return
-        muazinProgress.remove(muazin.id)
-        scope.launch {
-            job.cancel()
-            job.join()
-            withContext(Dispatchers.IO) { MuazinCatalog.deleteDownloaded(context, muazin.id) }
-            showMessage("Unduhan ${muazin.name} dibatalkan.")
-        }
-    }
-
-    fun deleteMuazin(muazin: MuazinInfo) {
-        scope.launch {
-            muazinJobs.remove(muazin.id)?.let {
-                muazinProgress.remove(muazin.id)
-                it.cancel()
-                it.join()
-            }
-            if (selectedRegularMuazinId == muazin.id) {
-                selectedRegularMuazinId = MuazinCatalog.DEFAULT_REGULAR_ID
-                store.selectedRegularMuazinId = MuazinCatalog.DEFAULT_REGULAR_ID
-            }
-            val deleted = withContext(Dispatchers.IO) { MuazinCatalog.deleteDownloaded(context, muazin.id) }
-            muazinRev++
-            showMessage(
-                if (deleted) "Rekaman ${muazin.name} dihapus."
-                else "Gagal menghapus rekaman ${muazin.name}.",
-            )
-        }
-    }
-
     fun updateLocation(newLoc: SavedLocation) {
         savedLocation = newLoc
         store.savedLocation = newLoc
-        rescheduleIfActive()
-        PrayerWidgetProvider.updateAll(context)
+        val shouldReschedule = imsakReminderEnabled || alarmModes.values.any { it != PrayerAlertMode.OFF }
+        runtime.rescheduleAndRefreshWidget(reschedule = shouldReschedule, updateWidget = true)
     }
 
     fun selectCity(city: CityPreset) {
@@ -997,6 +758,28 @@ private fun MushafkuApp(
 
     val currentSurahTarget = openSurah
     val showFloatingBar = setupCompleted && currentSurahTarget == null && openSettingsSection == null
+    val activeMiniInfo = remember(playback.mediaId, surahIndex) {
+        val parts = playback.mediaId?.split(":") ?: return@remember null
+        val qariId = parts.getOrNull(0) ?: return@remember null
+        val surahNum = parts.getOrNull(1)?.toIntOrNull() ?: return@remember null
+        val ayat = parts.getOrNull(2)?.toIntOrNull()
+        val surahName = surahIndex.firstOrNull { it.nomor == surahNum }?.namaLatin ?: "Surat $surahNum"
+        val title = if (ayat != null) "$surahName · Ayat $ayat" else surahName
+        MiniPlayerInfo(
+            qariId = qariId,
+            surah = surahNum,
+            ayat = ayat,
+            title = title,
+            subtitle = QariCatalog.byId(qariId).name,
+        )
+    }
+    var renderedMiniInfo by remember { mutableStateOf<MiniPlayerInfo?>(null) }
+    if (activeMiniInfo != null) renderedMiniInfo = activeMiniInfo
+    val showMainMiniPlayer = showFloatingBar && activeMiniInfo != null
+    val showReaderMiniPlayer = currentSurahTarget != null &&
+        activeMiniInfo != null &&
+        (activeMiniInfo.surah != currentSurahTarget.first || activeMiniInfo.qariId != selectedQariId)
+    val mainBottomClearance = floatingBarBottomSpace(showMiniPlayer = showMainMiniPlayer)
     val screenKey = when {
         !setupCompleted -> "wizard"
         currentSurahTarget != null -> "reader:${currentSurahTarget.first}:${currentSurahTarget.second ?: 0}"
@@ -1075,7 +858,13 @@ private fun MushafkuApp(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbar,
-                modifier = Modifier.padding(bottom = if (showFloatingBar) floatingBarBottomSpace() else 0.dp),
+                modifier = Modifier.padding(
+                    bottom = when {
+                        showFloatingBar -> mainBottomClearance
+                        showReaderMiniPlayer -> MiniPlayerClearance
+                        else -> 0.dp
+                    },
+                ),
             )
         },
     ) { padding ->
@@ -1109,6 +898,7 @@ private fun MushafkuApp(
                         updateChannel = updateChannel,
                         location = savedLocation,
                         cities = cities,
+                        citiesError = citiesError,
                         alarmModes = alarmModes,
                         alFatihah = surahIndex.firstOrNull { it.nomor == 1 },
                         selectedQariId = selectedQariId,
@@ -1128,12 +918,12 @@ private fun MushafkuApp(
                                 if (enabled) PrayerAlertMode.ADZAN else PrayerAlertMode.OFF,
                             )
                             alarmModes = updated
-                            PrayerScheduler.rescheduleAll(context)
+                            runtime.rescheduleAndRefreshWidget(reschedule = true, updateWidget = false)
                         },
                         onSelectQari = ::selectQari,
                         onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
                         onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
-                        onCancelTestQuranDownload = { s -> cancelAudioDownload("$selectedQariId:${s.nomor}") },
+                        onCancelTestQuranDownload = { s -> runtime.cancelAudioDownload("$selectedQariId:${s.nomor}") },
                         onFinish = {
                             store.setupCompleted = true
                             setupCompleted = true
@@ -1167,6 +957,19 @@ private fun MushafkuApp(
                             downloadProgress = downloadProgress["$selectedQariId:$surahNum"],
                             ayahDownloadProgress = downloadProgress,
                             batchAyahStatus = batchAyahStatus["$selectedQariId:$surahNum"],
+                            activeSurahNumProvider = { latestOpenSurahNum },
+                            bottomExtraPadding = if (showReaderMiniPlayer) MiniPlayerClearance else 0.dp,
+                            onOpenSurah = { num, ayat ->
+                                openSurahNum = num
+                                openSurahAyat = ayat ?: 0
+                            },
+                            onCycleFontSize = {
+                                val presets = FontSizePreset.entries
+                                val next = presets[(fontSizePreset.ordinal + 1) % presets.size]
+                                fontSizePreset = next
+                                store.fontSizePreset = next
+                                showMessage("Ukuran huruf: ${next.label}")
+                            },
                             onBack = ::closeReader,
                             onSelectQari = ::selectQari,
                             onToggleFullReadMode = {
@@ -1186,13 +989,13 @@ private fun MushafkuApp(
                                 playSurahPlaylist(s, selectedQariId, startAyat = a, toggleIfSameSurah = false)
                             },
                             onDownload = { s -> downloadSurah(s, selectedQariId) },
-                            onCancelDownload = { s -> cancelAudioDownload("$selectedQariId:${s.nomor}") },
+                            onCancelDownload = { s -> runtime.cancelAudioDownload("$selectedQariId:${s.nomor}") },
                             onDeleteAudio = { s -> deleteSurahAudio(selectedQariId, s) },
                             onPlayAyahToggle = { s, a -> playOrToggleAyah(s, a, selectedQariId) },
                             onDownloadAyah = { s, a -> downloadAyah(s, a, selectedQariId) },
-                            onCancelAyahDownload = { s, a -> cancelAudioDownload("$selectedQariId:${s.nomor}:$a") },
+                            onCancelAyahDownload = { s, a -> runtime.cancelAudioDownload("$selectedQariId:${s.nomor}:$a") },
                             onDeleteAyah = { s, a -> deleteAyahAudio(selectedQariId, s, a) },
-                            onToggleBatchAyahs = { s -> toggleBatchAyahs(s, selectedQariId) },
+                            onToggleBatchAyahs = { s -> runtime.toggleBatchAyahs(s, selectedQariId) },
                             onDeleteAllAyahs = { s -> deleteAllAyahsAudio(selectedQariId, s) },
                             onToggleBookmark = { entry ->
                                 val existed = bookmarks.any { it.surah == entry.surah && it.ayat == entry.ayat }
@@ -1223,6 +1026,7 @@ private fun MushafkuApp(
                                 downloader = downloader,
                                 selectedQariId = selectedQariId,
                                 audioRevision = audioRevision,
+                                bottomClearance = mainBottomClearance,
                                 onOpenSurah = { num, ayat ->
                                     openSurahNum = num
                                     openSurahAyat = ayat ?: 0
@@ -1232,6 +1036,7 @@ private fun MushafkuApp(
                             AppTab.PRAYER -> PrayerScreen(
                                 location = savedLocation,
                                 cities = cities,
+                                citiesError = citiesError,
                                 alarmModes = alarmModes,
                                 offsetMinutes = prayerOffsetMinutes,
                                 imsakReminderEnabled = imsakReminderEnabled,
@@ -1239,26 +1044,26 @@ private fun MushafkuApp(
                                 isActive = pagerState.settledPage == AppTab.PRAYER.ordinal &&
                                     currentSurahTarget == null &&
                                     openSettingsSection == null,
+                                bottomClearance = mainBottomClearance,
                                 onSelectCity = ::selectCity,
                                 onRequestGps = { onDone -> fetchGpsLocation(onDone) },
                                 onSetAlarmMode = { slot, mode ->
                                     alarmModes = store.setAlarmMode(slot, mode)
-                                    PrayerScheduler.rescheduleAll(context)
+                                    runtime.rescheduleAndRefreshWidget(reschedule = true, updateWidget = false)
                                 },
                                 onOffsetMinutesChange = { offset ->
                                     val clamped = offset.coerceIn(
-                                        id.mushafku.prayer.PrayerCalculator.MIN_OFFSET_MIN,
-                                        id.mushafku.prayer.PrayerCalculator.MAX_OFFSET_MIN,
+                                        PrayerCalculator.MIN_OFFSET_MIN,
+                                        PrayerCalculator.MAX_OFFSET_MIN,
                                     )
                                     prayerOffsetMinutes = clamped
                                     store.prayerOffsetMinutes = clamped
-                                    PrayerScheduler.rescheduleAll(context)
-                                    PrayerWidgetProvider.updateAll(context)
+                                    runtime.rescheduleAndRefreshWidget(reschedule = true, updateWidget = true)
                                 },
                                 onImsakReminderChange = { enabled ->
                                     imsakReminderEnabled = enabled
                                     store.imsakReminderEnabled = enabled
-                                    PrayerScheduler.rescheduleAll(context)
+                                    runtime.rescheduleAndRefreshWidget(reschedule = true, updateWidget = false)
                                     showMessage(if (enabled) "Pengingat Imsak aktif." else "Pengingat Imsak dimatikan.")
                                 },
                                 onMessage = ::showMessage,
@@ -1269,6 +1074,7 @@ private fun MushafkuApp(
                                 isActive = pagerState.settledPage == AppTab.QIBLA.ordinal &&
                                     currentSurahTarget == null &&
                                     openSettingsSection == null,
+                                bottomClearance = mainBottomClearance,
                             )
 
                             AppTab.SAVED -> BookmarksScreen(
@@ -1276,8 +1082,9 @@ private fun MushafkuApp(
                                 downloader = downloader,
                                 selectedQariId = selectedQariId,
                                 audioRevision = audioRevision,
+                                bottomClearance = mainBottomClearance,
                                 onOpenBookmark = { bm ->
-                                    activeTabName = AppTab.QURAN.name
+                                    returnTabName = AppTab.SAVED.name
                                     openSurahNum = bm.surah
                                     openSurahAyat = bm.ayat
                                 },
@@ -1327,12 +1134,8 @@ private fun MushafkuApp(
                                 updateStatus = updateStatus,
                                 updateIsError = updateIsError,
                                 latestFoundUpdate = latestFoundUpdate,
-                                onShowPendingUpdate = {
-                                    latestFoundUpdate?.let {
-                                        updateError = null
-                                        availableUpdate = it
-                                    }
-                                },
+                                bottomClearance = mainBottomClearance,
+                                onShowPendingUpdate = runtime::showPendingUpdateDialog,
                                 onThemeChange = onThemeChange,
                                 onDynamicColorChange = onDynamicColorChange,
                                 onFontSizeChange = { preset ->
@@ -1352,26 +1155,61 @@ private fun MushafkuApp(
                                     store.keepScreenOnReading = enabled
                                 },
                                 onSelectQari = ::selectQari,
-                                onSelectRegularMuazin = { id ->
-                                    selectedRegularMuazinId = id
-                                    store.selectedRegularMuazinId = id
-                                },
+                                onSelectRegularMuazin = runtime::setSelectedRegularMuazinId,
                                 onSelectFajrMuazin = { id ->
                                     selectedFajrMuazinId = id
                                     store.selectedFajrMuazinId = id
                                 },
-                                onDownloadMuazin = ::downloadMuazin,
-                                onCancelMuazinDownload = ::cancelMuazinDownload,
-                                onDeleteMuazin = ::deleteMuazin,
+                                onDownloadMuazin = runtime::downloadMuazin,
+                                onCancelMuazinDownload = runtime::cancelMuazinDownload,
+                                onDeleteMuazin = runtime::deleteMuazin,
                                 onPlayTestQuran = { s -> playOrToggle(s, selectedQariId) },
                                 onDownloadTestQuran = { s -> downloadSurah(s, selectedQariId) },
-                                onCancelTestQuranDownload = { s -> cancelAudioDownload("$selectedQariId:${s.nomor}") },
+                                onCancelTestQuranDownload = { s -> runtime.cancelAudioDownload("$selectedQariId:${s.nomor}") },
                                 onUpdateChannelChange = ::changeUpdateChannel,
                                 onAutoCheckUpdateChange = { enabled ->
                                     autoCheckUpdate = enabled
                                     store.autoCheckUpdate = enabled
                                 },
-                                onCheckUpdateNow = { runUpdateCheck(manual = true) },
+                                onCheckUpdateNow = {
+                                    runtime.checkForUpdates(BuildConfig.VERSION_NAME, updateChannel, manual = true)
+                                },
+                                onExportBackupJson = { store.exportBackupJson() },
+                                onImportBackupJson = { raw ->
+                                    store.importBackupJson(raw).map {
+                                        bookmarks = store.getBookmarks()
+                                        lastRead = store.lastRead
+                                        savedLocation = store.savedLocation
+                                        alarmModes = store.getAlarmModes()
+                                        prayerOffsetMinutes = store.prayerOffsetMinutes
+                                        imsakReminderEnabled = store.imsakReminderEnabled
+                                        selectedQariId = store.selectedQariId
+                                        selectedFajrMuazinId = store.selectedFajrMuazinId
+                                        fontSizePreset = store.fontSizePreset
+                                        showLatin = store.showLatin
+                                        showTranslation = store.showTranslation
+                                        keepScreenOnReading = store.keepScreenOnReading
+                                        fullReadMode = store.fullReadMode
+                                        audioPlaybackMode = store.audioPlaybackMode
+                                        val prevChannel = updateChannel
+                                        updateChannel = store.updateChannel
+                                        if (prevChannel != updateChannel) runtime.changeUpdateChannel(updateChannel)
+                                        autoCheckUpdate = store.autoCheckUpdate
+                                        onThemeChange(store.themeMode)
+                                        onDynamicColorChange(store.dynamicColorEnabled)
+                                        val restoredRegular = store.selectedRegularMuazinId
+                                        runtime.setSelectedRegularMuazinId(restoredRegular)
+                                        scope.launch {
+                                            val available = withContext(Dispatchers.IO) {
+                                                MuazinCatalog.isAvailableOffline(context, MuazinCatalog.regularById(restoredRegular))
+                                            }
+                                            if (!available && runtime.selectedRegularMuazinId.value == restoredRegular) {
+                                                runtime.setSelectedRegularMuazinId(MuazinCatalog.DEFAULT_REGULAR_ID)
+                                            }
+                                        }
+                                        runtime.rescheduleAndRefreshWidget(reschedule = true, updateWidget = true)
+                                    }
+                                },
                                 onMessage = ::showMessage,
                             )
                         }
@@ -1379,20 +1217,73 @@ private fun MushafkuApp(
                 }
             }
 
-            AnimatedVisibility(
-                visible = showFloatingBar,
+            Column(
                 modifier = Modifier.align(Alignment.BottomCenter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AnimatedVisibility(
+                    visible = showMainMiniPlayer,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
+                ) {
+                    val info = renderedMiniInfo
+                    if (info != null) {
+                        GlobalMiniPlayer(
+                            title = info.title,
+                            subtitle = info.subtitle,
+                            isPlaying = playback.isPlaying,
+                            isBuffering = playback.isBuffering,
+                            onOpen = {
+                                returnTabName = activeTabName
+                                if (info.qariId != selectedQariId) selectQari(info.qariId)
+                                openSurahNum = info.surah
+                                openSurahAyat = info.ayat ?: 0
+                            },
+                            onTogglePlay = { controller?.let(::togglePlayPause) },
+                            onStop = ::clearPlayback,
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showFloatingBar,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
+                ) {
+                    FloatingPillNavBar(
+                        activeTab = previewTab ?: activeTab,
+                        onSelectTab = {
+                            openSettingsSectionName = null
+                            tabTapSeq++
+                            activeTabName = it.name
+                        },
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showReaderMiniPlayer,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
             ) {
-                FloatingPillNavBar(
-                    activeTab = previewTab ?: activeTab,
-                    onSelectTab = {
-                        openSettingsSectionName = null
-                        tabTapSeq++
-                        activeTabName = it.name
-                    },
-                )
+                val info = renderedMiniInfo
+                if (info != null) {
+                    GlobalMiniPlayer(
+                        title = info.title,
+                        subtitle = info.subtitle,
+                        isPlaying = playback.isPlaying,
+                        isBuffering = playback.isBuffering,
+                        onOpen = {
+                            if (info.qariId != selectedQariId) selectQari(info.qariId)
+                            openSurahNum = info.surah
+                            openSurahAyat = info.ayat ?: 0
+                        },
+                        onTogglePlay = { controller?.let(::togglePlayPause) },
+                        onStop = ::clearPlayback,
+                    )
+                }
             }
         }
     }
@@ -1403,10 +1294,7 @@ private fun MushafkuApp(
         val channelLabel = if (pendingUpdate.isPrerelease) "CI" else "Stabil"
         AlertDialog(
             onDismissRequest = {
-                if (dlProgress == null) {
-                    store.dismissedUpdateTag = pendingUpdate.tagName
-                    availableUpdate = null
-                }
+                if (dlProgress == null) runtime.dismissUpdateDialog()
             },
             title = { Text("Update ${pendingUpdate.tagName} ($channelLabel)") },
             text = {
@@ -1466,15 +1354,8 @@ private fun MushafkuApp(
             dismissButton = {
                 TextButton(
                     onClick = {
-                        if (dlProgress != null) {
-                            updateDownloadJob?.cancel()
-                            updateDownloadJob = null
-                            updateDownloadProgress = null
-                            showMessage("Unduhan update dibatalkan.")
-                        } else {
-                            store.dismissedUpdateTag = pendingUpdate.tagName
-                            availableUpdate = null
-                        }
+                        if (dlProgress != null) runtime.cancelUpdateDownload()
+                        else runtime.dismissUpdateDialog()
                     },
                 ) {
                     Text(if (dlProgress != null) "Batal" else "Nanti")
@@ -1488,36 +1369,7 @@ private fun MushafkuApp(
                             promptInstallUnknownApps(context, ::showMessage)
                             return@TextButton
                         }
-                        updateError = null
-                        updateDownloadProgress = 0f
-                        val job = scope.launch(start = CoroutineStart.LAZY) {
-                            val currentJob = coroutineContext[Job]
-                            try {
-                                val res = AppUpdater.downloadAndVerifyApk(context, pendingUpdate) { p ->
-                                    mainHandler.post {
-                                        if (updateDownloadJob === currentJob && updateDownloadProgress != null) {
-                                            updateDownloadProgress = p
-                                        }
-                                    }
-                                }
-                                if (updateDownloadJob === currentJob) {
-                                    updateDownloadProgress = null
-                                    res.onSuccess { apkFile ->
-                                        if (launchApkInstaller(context, apkFile, ::showMessage)) {
-                                            availableUpdate = null
-                                        }
-                                    }.onFailure { err ->
-                                        updateError = err.message ?: "Gagal mengunduh update"
-                                    }
-                                }
-                            } finally {
-                                if (updateDownloadJob === currentJob) {
-                                    updateDownloadJob = null
-                                }
-                            }
-                        }
-                        updateDownloadJob = job
-                        job.start()
+                        runtime.downloadUpdate(pendingUpdate)
                     },
                 ) {
                     Text("Unduh & Pasang")

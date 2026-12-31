@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +71,7 @@ fun BookmarksScreen(
     onRemoveBookmark: (BookmarkEntry) -> Unit,
     onDeleteQariAudio: (String) -> Unit,
     onBrowseSurahs: () -> Unit = {},
+    bottomClearance: Dp = floatingBarBottomSpace(),
     listState: LazyListState = rememberLazyListState(),
 ) {
     val extra = LocalExtraColors.current
@@ -89,7 +91,7 @@ fun BookmarksScreen(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
-            bottom = floatingBarBottomSpace(),
+            bottom = bottomClearance,
         ),
     ) {
         item(key = "header") {

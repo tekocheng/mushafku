@@ -32,7 +32,9 @@ class QuranDatasetIntegrityTest {
         val root = quranDir()
         assertTrue("Missing assets/quran directory: ${root.absolutePath}", root.isDirectory)
 
-        val shaLines = File(root, "SHA256SUMS.txt").readLines().filter { it.isNotBlank() }
+        val sumsFromApp = File("src/test/resources/quran/SHA256SUMS.txt")
+        val sumsFile = if (sumsFromApp.isFile) sumsFromApp else File("app/src/test/resources/quran/SHA256SUMS.txt")
+        val shaLines = sumsFile.readLines().filter { it.isNotBlank() }
         assertEquals("SHA256SUMS.txt must cover index + 114 surah + 114 tafsir", 229, shaLines.size)
 
         val listedPaths = mutableSetOf<String>()
@@ -114,5 +116,24 @@ class QuranDatasetIntegrityTest {
             "Widget must find at least one short hadith in daily_quotes.json",
             PrayerWidgetProvider.pickDailyHadith(quotes, epochDay = 0L),
         )
+
+        val juzList = id.mushafku.data.JuzCatalog.all
+        assertEquals("JuzCatalog must contain 30 Juz", 30, juzList.size)
+        assertEquals((1..30).toList(), juzList.map { it.number })
+        var prevKey = -1
+        juzList.forEach { juz ->
+            assertTrue("Juz ${juz.number} surah out of range", juz.startSurah in 1..114)
+            val key = juz.startSurah * 1000 + juz.startAyat
+            assertTrue("Juz ${juz.number} must be strictly after previous", key > prevKey)
+            prevKey = key
+            val padded = "%03d".format(juz.startSurah)
+            val detail = json.decodeFromString<SurahDetail>(File(root, "surah/$padded.json").readText())
+            val startVerse = detail.ayat.firstOrNull { it.nomorAyat == juz.startAyat }
+            assertNotNull("Juz ${juz.number} missing ${juz.startSurah}:${juz.startAyat}", startVerse)
+            assertTrue(
+                "Juz ${juz.number} expected Latin prefix '${juz.expectedLatinPrefix}' got '${startVerse!!.teksLatin.take(20)}'",
+                startVerse.teksLatin.startsWith(juz.expectedLatinPrefix),
+            )
+        }
     }
 }

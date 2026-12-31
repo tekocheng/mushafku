@@ -1,10 +1,7 @@
 package id.mushafku.ui
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -12,8 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +34,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -47,8 +48,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,19 +69,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +93,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -99,6 +109,7 @@ import id.mushafku.data.AyatSearchHit
 import id.mushafku.data.BookmarkEntry
 import id.mushafku.data.DailyQuote
 import id.mushafku.data.FontSizePreset
+import id.mushafku.data.JuzCatalog
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SurahDetail
@@ -119,6 +130,12 @@ import java.text.BreakIterator
 import java.time.LocalDate
 import java.util.Locale
 
+private enum class QuranBrowseMode(val label: String) {
+    SURAH("Surat"),
+    JUZ("Juz"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SurahListScreen(
     surahs: List<SurahSummary>,
@@ -129,9 +146,12 @@ fun SurahListScreen(
     downloader: AudioDownloader,
     selectedQariId: String,
     audioRevision: Int,
+    bottomClearance: Dp = floatingBarBottomSpace(),
     onOpenSurah: (Int, Int?) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var browseModeName by rememberSaveable { mutableStateOf(QuranBrowseMode.SURAH.name) }
+    val browseMode = QuranBrowseMode.entries.firstOrNull { it.name == browseModeName } ?: QuranBrowseMode.SURAH
     var translationHits by remember { mutableStateOf<List<AyatSearchHit>>(emptyList()) }
     var searchingTranslations by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
@@ -173,12 +193,12 @@ fun SurahListScreen(
         searchingTranslations = true
         delay(300L)
         try {
-            translationHits = repo.searchTranslations(trimmedQuery, limit = TRANSLATION_SEARCH_LIMIT)
+            translationHits = repo.searchQuran(trimmedQuery, limit = TRANSLATION_SEARCH_LIMIT)
         } catch (ce: CancellationException) {
             throw ce
         } catch (err: Exception) {
             translationHits = emptyList()
-            searchError = "Gagal mencari terjemahan: ${err.message ?: "kesalahan baca data"}"
+            searchError = "Gagal mencari ayat: ${err.message ?: "kesalahan baca data"}"
         } finally {
             searchingTranslations = false
         }
@@ -186,6 +206,7 @@ fun SurahListScreen(
     val extra = LocalExtraColors.current
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
     val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+    val surahByNumber = remember(surahs) { surahs.associateBy { it.nomor } }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -200,7 +221,7 @@ fun SurahListScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Cari surat, arti, nomor, atau terjemahan") },
+                placeholder = { Text("Cari surat, Arab, Latin, atau arti") },
                 leadingIcon = {
                     Icon(painterResource(R.drawable.ic_search), contentDescription = null)
                 },
@@ -212,6 +233,29 @@ fun SurahListScreen(
                     }
                 },
             )
+            if (query.isBlank()) {
+                Spacer(Modifier.height(10.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    val modes = QuranBrowseMode.entries
+                    modes.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = browseMode == mode,
+                            onClick = { browseModeName = mode.name },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                            colors = segmentedButtonColors(),
+                            icon = {},
+                            label = {
+                                Text(
+                                    mode.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         if (error != null) {
@@ -237,7 +281,7 @@ fun SurahListScreen(
             }
         }
 
-        if (dailyQuotes.isNotEmpty() && query.isBlank()) {
+        if (dailyQuotes.isNotEmpty() && query.isBlank() && browseMode == QuranBrowseMode.SURAH) {
             val todayQuote = remember(dailyQuotes) {
                 val idx = Math.floorMod(LocalDate.now().toEpochDay().toInt(), dailyQuotes.size)
                 dailyQuotes[idx]
@@ -248,7 +292,7 @@ fun SurahListScreen(
             )
         }
 
-        if (lastRead != null && query.isBlank()) {
+        if (lastRead != null && query.isBlank() && browseMode == QuranBrowseMode.SURAH) {
             val lrSurah = surahs.firstOrNull { it.nomor == lastRead.first }
             if (lrSurah != null) {
                 Surface(
@@ -292,6 +336,55 @@ fun SurahListScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
+        } else if (query.isBlank() && browseMode == QuranBrowseMode.JUZ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
+            ) {
+                items(JuzCatalog.all, key = { "juz-${it.number}" }) { juz ->
+                    val startSurahName = surahByNumber[juz.startSurah]?.namaLatin ?: "Surat ${juz.startSurah}"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .clickable { onOpenSurah(juz.startSurah, juz.startAyat) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    juz.number.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Juz ${juz.number} · ${juz.label}",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "Mulai $startSurahName ayat ${juz.startAyat}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+                        color = extra.divider,
+                    )
+                }
+            }
         } else if (filtered.isEmpty() && translationHits.isEmpty() && !searchingTranslations) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(
@@ -302,8 +395,8 @@ fun SurahListScreen(
                     Text(
                         when {
                             activeSearchErr != null -> activeSearchErr
-                            trimmedQuery.length < 3 -> "Tidak ada surat yang cocok dengan \"$trimmedQuery\". Ketik minimal 3 huruf untuk mencari terjemahan."
-                            else -> "Tidak ada surat atau terjemahan yang cocok dengan \"$trimmedQuery\"."
+                            trimmedQuery.length < 3 -> "Tidak ada surat yang cocok dengan \"$trimmedQuery\". Ketik minimal 3 huruf untuk mencari ayat."
+                            else -> "Tidak ada surat atau ayat yang cocok dengan \"$trimmedQuery\"."
                         },
                         color = if (activeSearchErr != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -318,7 +411,7 @@ fun SurahListScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = floatingBarBottomSpace()),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
             ) {
                 items(filtered, key = { it.nomor }) { surah ->
                     val offlineReady = surah.nomor in offlineSurahs
@@ -400,9 +493,9 @@ fun SurahListScreen(
                         ) {
                             Text(
                                 when {
-                                    searchingTranslations -> "Mencari di terjemahan..."
-                                    searchError != null -> "Pencarian terjemahan gagal"
-                                    else -> "Hasil terjemahan (${translationHits.size}${if (translationHits.size >= TRANSLATION_SEARCH_LIMIT) "+" else ""})"
+                                    searchingTranslations -> "Mencari di ayat..."
+                                    searchError != null -> "Pencarian ayat gagal"
+                                    else -> "Hasil ayat (${translationHits.size}${if (translationHits.size >= TRANSLATION_SEARCH_LIMIT) "+" else ""})"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (searchError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -444,8 +537,10 @@ fun SurahListScreen(
                         translationHits,
                         key = { "hit-${it.surahNumber}-${it.ayatNumber}" },
                     ) { hit ->
-                        val highlighted = remember(hit.textIndonesia, trimmedQuery, highlightBg, highlightFg) {
-                            highlightQuery(hit.textIndonesia, trimmedQuery, highlightBg, highlightFg)
+                        val isArabHit = hit.matchField == "Arab"
+                        val highlighted = remember(hit.snippet, trimmedQuery, highlightBg, highlightFg, isArabHit) {
+                            if (isArabHit) AnnotatedString(hit.snippet)
+                            else highlightQuery(hit.snippet, trimmedQuery, highlightBg, highlightFg)
                         }
                         Column(
                             modifier = Modifier
@@ -455,17 +550,33 @@ fun SurahListScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                "${hit.surahName} · Ayat ${hit.ayatNumber}",
+                                "${hit.surahName} · Ayat ${hit.ayatNumber} (${hit.matchField})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            Text(
-                                highlighted,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (isArabHit) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Text(
+                                        highlighted,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        fontFamily = AmiriFontFamily,
+                                        fontSize = 20.sp,
+                                        lineHeight = 36.sp,
+                                        textAlign = TextAlign.Right,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    highlighted,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -626,6 +737,10 @@ fun SurahReaderScreen(
     downloadProgress: Float?,
     ayahDownloadProgress: Map<String, Float>,
     batchAyahStatus: Pair<Int, Int>?,
+    activeSurahNumProvider: () -> Int = { surahNumber },
+    bottomExtraPadding: Dp = 0.dp,
+    onOpenSurah: (Int, Int?) -> Unit = { _, _ -> },
+    onCycleFontSize: () -> Unit = {},
     onBack: () -> Unit,
     onSelectQari: (String) -> Unit,
     onToggleFullReadMode: () -> Unit,
@@ -651,6 +766,7 @@ fun SurahReaderScreen(
     var tafsirError by remember(surahNumber) { mutableStateOf<String?>(null) }
     var loadError by remember(surahNumber) { mutableStateOf<String?>(null) }
     var tafsirAyat by remember { mutableStateOf<Int?>(null) }
+    var selectedFullAyat by remember { mutableStateOf<AyatItem?>(null) }
     var shareTargetAyat by remember { mutableStateOf<AyatItem?>(null) }
     var showQariDialog by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
@@ -706,10 +822,11 @@ fun SurahReaderScreen(
     val latestVisibleAyat by rememberUpdatedState(visibleAyatNow)
     val latestPlayingAyat by rememberUpdatedState(playingAyat)
     val latestOnMarkLastRead by rememberUpdatedState(onMarkLastRead)
+    val latestActiveSurahNumProvider by rememberUpdatedState(activeSurahNumProvider)
 
     DisposableEffect(surahNumber) {
         onDispose {
-            if (latestPlayingAyat == null) {
+            if (latestPlayingAyat == null && shouldSaveLastReadOnDispose(surahNumber, latestActiveSurahNumProvider())) {
                 latestVisibleAyat()?.let { latestOnMarkLastRead(surahNumber, it) }
             }
         }
@@ -741,24 +858,29 @@ fun SurahReaderScreen(
     }
 
     LaunchedEffect(surahNumber) {
-        runCatching {
+        try {
             detail = repo.getSurah(surahNumber)
             val target = initialAyat ?: if (lastRead?.first != surahNumber) 1 else null
             if (target != null) onMarkLastRead(surahNumber, target)
-        }.onFailure {
-            loadError = "Gagal memuat surat: ${it.message}"
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            loadError = "Gagal memuat surat: ${err.message}"
         }
     }
 
     LaunchedEffect(surahNumber) {
         tafsirLoading = true
         tafsirError = null
-        runCatching {
+        try {
             tafsir = repo.getTafsir(surahNumber)
-        }.onFailure {
-            tafsirError = "Gagal memuat tafsir: ${it.message}"
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            tafsirError = "Gagal memuat tafsir: ${err.message}"
+        } finally {
+            tafsirLoading = false
         }
-        tafsirLoading = false
     }
 
     LaunchedEffect(detail, initialAyat, fullReadMode, pendingAnchorAyat) {
@@ -920,7 +1042,7 @@ fun SurahReaderScreen(
                                             downloadProgress != null && downloadProgress < 0f -> "Mengunduh full..."
                                             downloadProgress != null -> "Mengunduh full ${(downloadProgress * 100).toInt()}%"
                                             isDownloaded -> "Full offline · ketuk ganti qari"
-                                            playback.mediaId == currentMediaId && playback.isBuffering -> "Memuat audio..."
+                                            (playback.mediaId == currentMediaId || playingAyat != null) && playback.isBuffering -> "Memuat audio..."
                                             else -> "Full online · ketuk ganti qari"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
@@ -1091,8 +1213,9 @@ fun SurahReaderScreen(
                             }
                             items(chunks.size, key = { "chunk-$it" }) { chunkIdx ->
                                 val chunk = chunks[chunkIdx]
-                                val paragraph = remember(chunk, markerColor, activeBg, markedBg, activeFg, playingAyat, lastReadAyat, rukuSize) {
-                                    buildAnnotatedString {
+                                val paragraphData = remember(chunk, markerColor, rukuColor, activeBg, markedBg, activeFg, playingAyat, lastReadAyat, rukuSize) {
+                                    val ranges = ArrayList<Pair<IntRange, AyatItem>>(chunk.size)
+                                    val text = buildAnnotatedString {
                                         chunk.forEachIndexed { idx, ayat ->
                                             val isPlayingAyat = playingAyat == ayat.nomorAyat
                                             val isMarked = playingAyat == null && lastReadAyat == ayat.nomorAyat
@@ -1118,15 +1241,35 @@ fun SurahReaderScreen(
                                             } else if (isMarked) {
                                                 addStyle(SpanStyle(background = markedBg), start, length)
                                             }
+                                            ranges.add((start until length) to ayat)
                                             if (idx < chunk.lastIndex) append("  ")
                                         }
                                     }
+                                    text to ranges
                                 }
+                                var layoutResult by remember(paragraphData.first) { mutableStateOf<TextLayoutResult?>(null) }
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                     Text(
-                                        text = paragraph,
+                                        text = paragraphData.first,
+                                        onTextLayout = { layoutResult = it },
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .pointerInput(paragraphData.second) {
+                                                detectTapGestures { pos ->
+                                                    val layout = layoutResult ?: run {
+                                                        showFullControls = !showFullControls
+                                                        return@detectTapGestures
+                                                    }
+                                                    val offset = layout.getOffsetForPosition(pos)
+                                                    val hit = paragraphData.second.firstOrNull { offset in it.first }?.second
+                                                    if (hit != null) {
+                                                        onMarkLastRead(surahNumber, hit.nomorAyat)
+                                                        selectedFullAyat = hit
+                                                    } else {
+                                                        showFullControls = !showFullControls
+                                                    }
+                                                }
+                                            }
                                             .padding(vertical = 8.dp),
                                         fontFamily = AmiriFontFamily,
                                         fontSize = fontSize.arabSp.sp,
@@ -1136,8 +1279,15 @@ fun SurahReaderScreen(
                                     )
                                 }
                             }
+                            item(key = "mushaf-nav") {
+                                SurahNavFooter(
+                                    surahNumber = surahNumber,
+                                    onOpenSurah = onOpenSurah,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                )
+                            }
                             item(key = "mushaf-bottom-pad") {
-                                Spacer(Modifier.height(72.dp))
+                                Spacer(Modifier.height(72.dp + bottomExtraPadding))
                             }
                         }
                         LinearProgressIndicator(
@@ -1151,7 +1301,7 @@ fun SurahReaderScreen(
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp + bottomExtraPadding),
                 ) {
                     items(loaded.ayat, key = { it.nomorAyat }) { ayat ->
                         val bookmarked = ayat.nomorAyat in bookmarkedAyats
@@ -1199,6 +1349,13 @@ fun SurahReaderScreen(
                             color = extra.divider,
                         )
                     }
+                    item(key = "card-nav") {
+                        SurahNavFooter(
+                            surahNumber = surahNumber,
+                            onOpenSurah = onOpenSurah,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1209,7 +1366,7 @@ fun SurahReaderScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 20.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 20.dp + bottomExtraPadding),
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
@@ -1234,6 +1391,14 @@ fun SurahReaderScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            TextButton(
+                                onClick = onCycleFontSize,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Ubah ukuran huruf, saat ini ${fontSize.label}"
+                                },
+                            ) {
+                                Text("A", maxLines = 1)
+                            }
                             IconButton(
                                 onClick = {
                                     val fullActive = playback.mediaId == currentMediaId
@@ -1254,6 +1419,102 @@ fun SurahReaderScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    val tappedAyat = selectedFullAyat
+    if (tappedAyat != null && localSummary != null) {
+        val isBookmarked = tappedAyat.nomorAyat in bookmarkedAyats
+        ModalBottomSheet(
+            onDismissRequest = { selectedFullAyat = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "${localSummary.namaLatin} · Ayat ${tappedAyat.nomorAyat}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            selectedFullAyat = null
+                            onPlayFromAyat(localSummary, tappedAyat.nomorAyat)
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Putar dari ayat ini", style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            selectedFullAyat = null
+                            onToggleBookmark(
+                                BookmarkEntry(
+                                    surah = surahNumber,
+                                    surahName = localSummary.namaLatin,
+                                    ayat = tappedAyat.nomorAyat,
+                                    previewArab = truncateGraphemes(normalizeKemenagArabic(tappedAyat.teksArab.trim()), 70),
+                                ),
+                            )
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        painterResource(if (isBookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark),
+                        contentDescription = null,
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(if (isBookmarked) "Hapus bookmark" else "Simpan bookmark", style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            selectedFullAyat = null
+                            tafsirAyat = tappedAyat.nomorAyat
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_tafsir), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Baca tafsir ayat", style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            selectedFullAyat = null
+                            shareTargetAyat = tappedAyat
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Salin atau bagikan", style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
@@ -1475,19 +1736,23 @@ fun QariRadioList(
     showDividers: Boolean = false,
 ) {
     val extra = LocalExtraColors.current
-    Column {
+    Column(modifier = Modifier.selectableGroup()) {
         QariCatalog.all.forEachIndexed { idx, qari ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
-                    .clickable { onSelectQari(qari.id) }
+                    .selectable(
+                        selected = qari.id == selectedQariId,
+                        role = Role.RadioButton,
+                        onClick = { onSelectQari(qari.id) },
+                    )
                     .padding(horizontal = if (showDividers) 12.dp else 0.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(
                     selected = qari.id == selectedQariId,
-                    onClick = { onSelectQari(qari.id) },
+                    onClick = null,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(qari.name, style = MaterialTheme.typography.bodyLarge)
@@ -1608,18 +1873,14 @@ private fun AyatRow(
                     Box(contentAlignment = Alignment.Center) {
                         if (ayahProgress < 0f) {
                             CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .semantics { contentDescription = "Mengunduh ayat ${ayat.nomorAyat}" },
+                                modifier = Modifier.size(22.dp),
                                 strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         } else {
                             CircularProgressIndicator(
                                 progress = { ayahProgress },
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .semantics { contentDescription = "Mengunduh ayat ${ayat.nomorAyat} ${(ayahProgress * 100).toInt()}%" },
+                                modifier = Modifier.size(22.dp),
                                 strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -1832,11 +2093,43 @@ private fun appendArabicWithRuku(
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
+@Composable
+private fun SurahNavFooter(
+    surahNumber: Int,
+    onOpenSurah: (Int, Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedButton(
+            onClick = { onOpenSurah(surahNumber - 1, 1) },
+            enabled = surahNumber > 1,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) {
+            Text(
+                "Surat Sebelumnya",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        OutlinedButton(
+            onClick = { onOpenSurah(surahNumber + 1, 1) },
+            enabled = surahNumber < 114,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) {
+            Text(
+                "Surat Berikutnya",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
+
+internal fun shouldSaveLastReadOnDispose(exitingSurah: Int, activeSurah: Int): Boolean =
+    activeSurah == 0 || activeSurah == exitingSurah
 
 private const val MUSHAF_CHUNK_SIZE = 10
 private const val TRANSLATION_SEARCH_LIMIT = 40

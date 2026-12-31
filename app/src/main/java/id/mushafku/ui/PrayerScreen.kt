@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -63,8 +64,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.size
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import id.mushafku.R
+import id.mushafku.data.AppServices
 import id.mushafku.data.CityPreset
 import id.mushafku.data.SavedLocation
+import id.mushafku.data.UserStore
 import id.mushafku.prayer.IslamicCalendar
 import id.mushafku.prayer.PrayerAlertMode
 import id.mushafku.prayer.PrayerCalculator
@@ -91,11 +94,13 @@ private enum class PrayerViewMode(val label: String) {
 fun PrayerScreen(
     location: SavedLocation,
     cities: List<CityPreset>,
+    citiesError: String? = null,
     alarmModes: Map<PrayerSlot, PrayerAlertMode>,
     offsetMinutes: Int,
     imsakReminderEnabled: Boolean,
     usingCustomRegularMuazin: Boolean = false,
     isActive: Boolean = true,
+    bottomClearance: Dp = floatingBarBottomSpace(),
     onSelectCity: (CityPreset) -> Unit,
     onRequestGps: ((Boolean) -> Unit) -> Unit,
     onSetAlarmMode: (PrayerSlot, PrayerAlertMode) -> Unit,
@@ -158,10 +163,17 @@ fun PrayerScreen(
         }
     }
 
+    val store = remember(context) { AppServices.store(context) }
     val runWithNotifPermission: (() -> Unit) -> Unit = { action ->
         if (!hasNotificationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pendingNotifAction = action
-            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            if (shouldOpenSettingsForPermission(context, Manifest.permission.POST_NOTIFICATIONS, store.hasAskedPermission(UserStore.PERM_NOTIFICATIONS))) {
+                onMessage("Buka Setelan Notifikasi untuk mengaktifkan pengingat sholat.")
+                openAppNotificationSettings(context)
+            } else {
+                store.markPermissionAsked(UserStore.PERM_NOTIFICATIONS)
+                pendingNotifAction = action
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         } else {
             action()
         }
@@ -510,7 +522,7 @@ fun PrayerScreen(
         }
             }
         }
-        Spacer(Modifier.height(floatingBarBottomSpace()))
+        Spacer(Modifier.height(bottomClearance))
     }
 
     val activeSlot = modePickerSlot
@@ -572,6 +584,7 @@ fun PrayerScreen(
     if (showCityDialog) {
         CityPickerDialog(
             cities = cities,
+            citiesError = citiesError,
             onSelectCity = { city ->
                 onSelectCity(city)
                 showCityDialog = false
@@ -584,11 +597,12 @@ fun PrayerScreen(
 @Composable
 fun CityPickerDialog(
     cities: List<CityPreset>,
+    citiesError: String? = null,
     onSelectCity: (CityPreset) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val extra = LocalExtraColors.current
-    var search by remember { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
     val filtered = remember(cities, search) {
         if (search.isBlank()) cities else cities.filter { matchesRegionQuery(it, search) }
     }
@@ -618,6 +632,22 @@ fun CityPickerDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 when {
+                    citiesError != null && cities.isEmpty() -> Row(
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_warning),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            citiesError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     cities.isEmpty() -> Row(
                         modifier = Modifier.padding(vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +702,7 @@ internal fun matchesRegionQuery(city: CityPreset, query: String): Boolean {
 }
 
 private fun normalizeRegionText(value: String): String =
-    value.trim().lowercase().replace("kabupaten", "kab").replace(".", "")
+    value.trim().lowercase(Locale.ROOT).replace("kabupaten", "kab").replace(".", "")
 
 private fun formatCountdown(remainingMillis: Long): String {
     val totalSec = remainingMillis / 1000L

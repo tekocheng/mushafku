@@ -140,6 +140,15 @@ class AppUpdaterTest {
         assertFalse(AppUpdater.shouldAutoCheck(now - 5L * 60L * 60L * 1000L, now, enabled = true))
         assertTrue(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS, now, enabled = true))
         assertTrue(AppUpdater.shouldAutoCheck(now + 60_000L, now, enabled = true))
+        assertFalse(AppUpdater.shouldAutoCheck(0L, lastFailMillis = now - 60_000L, nowMillis = now, enabled = true))
+        assertTrue(
+            AppUpdater.shouldAutoCheck(
+                0L,
+                lastFailMillis = now - AppUpdater.AUTO_RETRY_COOLDOWN_MS,
+                nowMillis = now,
+                enabled = true,
+            ),
+        )
         assertEquals(
             "Perbaikan bug widget",
             AppUpdater.cleanReleaseNotes("**Perbaikan** bug widget\n**Full Changelog**: https://github.com/x/y/compare/a...b"),

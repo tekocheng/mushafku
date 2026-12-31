@@ -95,6 +95,7 @@ object AppUpdater {
     const val RELEASES_API = "https://api.github.com/repos/$REPO/releases?per_page=20"
     const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
     const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    const val AUTO_RETRY_COOLDOWN_MS = 10L * 60L * 1000L
     private const val MAX_API_JSON_BYTES = 2 * 1024 * 1024
     private const val MAX_SUMS_BYTES = 64 * 1024
     private const val MAX_APK_BYTES = 150L * 1024L * 1024L
@@ -102,8 +103,25 @@ object AppUpdater {
     private val HEX_SHA256 = Regex("[0-9a-f]{64}")
     private val activeTargets = ConcurrentHashMap.newKeySet<String>()
 
-    fun shouldAutoCheck(lastSuccessMillis: Long, nowMillis: Long, enabled: Boolean): Boolean =
-        enabled && (nowMillis < lastSuccessMillis || nowMillis - lastSuccessMillis >= AUTO_CHECK_INTERVAL_MS)
+    fun shouldAutoCheck(
+        lastSuccessMillis: Long,
+        nowMillis: Long,
+        enabled: Boolean,
+    ): Boolean = shouldAutoCheck(lastSuccessMillis, lastFailMillis = 0L, nowMillis = nowMillis, enabled = enabled)
+
+    fun shouldAutoCheck(
+        lastSuccessMillis: Long,
+        lastFailMillis: Long,
+        nowMillis: Long,
+        enabled: Boolean,
+    ): Boolean {
+        if (!enabled) return false
+        val inFailCooldown = lastFailMillis > 0L &&
+            nowMillis >= lastFailMillis &&
+            nowMillis - lastFailMillis < AUTO_RETRY_COOLDOWN_MS
+        if (inFailCooldown) return false
+        return nowMillis < lastSuccessMillis || nowMillis - lastSuccessMillis >= AUTO_CHECK_INTERVAL_MS
+    }
 
     fun findUpdateFromJson(
         payload: String,

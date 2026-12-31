@@ -199,7 +199,124 @@ class UserStore(context: Context) {
         updated
     }
 
+    fun hasAskedPermission(key: String): Boolean =
+        prefs.getStringSet(KEY_ASKED_PERMISSIONS, emptySet())?.contains(key) == true
+
+    fun markPermissionAsked(key: String) = synchronized(mutationLock) {
+        val updated = prefs.getStringSet(KEY_ASKED_PERMISSIONS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        updated.add(key)
+        prefs.edit { putStringSet(KEY_ASKED_PERMISSIONS, updated) }
+    }
+
+    fun exportBackupJson(): String = synchronized(mutationLock) {
+        val lr = lastRead
+        val backup = UserBackup(
+            version = 1,
+            bookmarks = getBookmarks(),
+            lastReadSurah = lr?.first,
+            lastReadAyat = lr?.second,
+            savedLocation = savedLocation,
+            selectedQariId = selectedQariId,
+            selectedRegularMuazinId = selectedRegularMuazinId,
+            selectedFajrMuazinId = selectedFajrMuazinId,
+            alarmModes = getAlarmModes().entries.associate { it.key.key to it.value.name },
+            prayerOffsetMinutes = prayerOffsetMinutes,
+            imsakReminderEnabled = imsakReminderEnabled,
+            themeMode = themeMode.name,
+            dynamicColorEnabled = dynamicColorEnabled,
+            fontSizePreset = fontSizePreset.name,
+            showLatin = showLatin,
+            showTranslation = showTranslation,
+            keepScreenOnReading = keepScreenOnReading,
+            fullReadMode = fullReadMode,
+            audioPlaybackMode = audioPlaybackMode.name,
+            updateChannel = updateChannel.name,
+            autoCheckUpdate = autoCheckUpdate,
+        )
+        AppJson.encodeToString(backup)
+    }
+
+    fun importBackupJson(raw: String): Result<UserBackup> = synchronized(mutationLock) {
+        runCatching {
+            val backup = parseAndValidateBackup(raw, AppJson)
+            val resolvedAlarmModes = PrayerSlot.entries.associateWith { slot ->
+                runCatching { PrayerAlertMode.valueOf(backup.alarmModes[slot.key] ?: PrayerAlertMode.OFF.name) }
+                    .getOrDefault(PrayerAlertMode.OFF)
+            }
+            val safeQari = QariCatalog.byId(backup.selectedQariId).id
+            val safeRegular = MuazinCatalog.regularById(backup.selectedRegularMuazinId).id
+            val safeFajr = MuazinCatalog.fajrById(backup.selectedFajrMuazinId).id
+            val safeTheme = runCatching { ThemeMode.valueOf(backup.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+            val safeFont = runCatching { FontSizePreset.valueOf(backup.fontSizePreset) }.getOrDefault(FontSizePreset.NORMAL)
+            val safePlay = runCatching { AudioPlaybackMode.valueOf(backup.audioPlaybackMode) }.getOrDefault(AudioPlaybackMode.SINGLE)
+            val safeChannel = runCatching { UpdateChannel.valueOf(backup.updateChannel) }.getOrDefault(UpdateChannel.STABLE)
+            val rawModes = resolvedAlarmModes.entries.associate { it.key.key to it.value.name }
+            prefs.edit {
+                putString(KEY_BOOKMARKS, AppJson.encodeToString(backup.bookmarks))
+                if (backup.lastReadSurah != null && backup.lastReadAyat != null) {
+                    putInt(KEY_LAST_SURAH, backup.lastReadSurah)
+                    putInt(KEY_LAST_AYAT, backup.lastReadAyat)
+                } else {
+                    remove(KEY_LAST_SURAH)
+                    remove(KEY_LAST_AYAT)
+                }
+                backup.savedLocation?.let { putString(KEY_LOCATION, AppJson.encodeToString(it)) }
+                putString(KEY_QARI, safeQari)
+                putString(KEY_MUAZIN_REGULAR, safeRegular)
+                putString(KEY_MUAZIN_FAJR, safeFajr)
+                putString(KEY_ALARM_MODES, AppJson.encodeToString(rawModes))
+                remove(KEY_ALARMS)
+                putInt(KEY_PRAYER_OFFSET_MIN, backup.prayerOffsetMinutes.coerceIn(-10, 10))
+                putBoolean(KEY_IMSAK_REMINDER, backup.imsakReminderEnabled)
+                putString(KEY_THEME, safeTheme.name)
+                putBoolean(KEY_DYNAMIC_COLOR, backup.dynamicColorEnabled)
+                putString(KEY_FONT_SIZE, safeFont.name)
+                putBoolean(KEY_SHOW_LATIN, backup.showLatin)
+                putBoolean(KEY_SHOW_TRANSLATION, backup.showTranslation)
+                putBoolean(KEY_KEEP_SCREEN_ON, backup.keepScreenOnReading)
+                putBoolean(KEY_FULL_READ_MODE, backup.fullReadMode)
+                putString(KEY_AUDIO_PLAYBACK_MODE, safePlay.name)
+                putString(KEY_UPDATE_CHANNEL, safeChannel.name)
+                putBoolean(KEY_AUTO_CHECK_UPDATE, backup.autoCheckUpdate)
+            }
+            backup
+        }
+    }
+
     companion object {
+        const val MAX_BACKUP_BYTES = 512 * 1024
+
+        fun parseAndValidateBackup(raw: String, json: Json = AppJson): UserBackup {
+            require(raw.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES) {
+                "File cadangan terlalu besar (maks 512 KB)."
+            }
+            val parsed = json.decodeFromString<UserBackup>(raw)
+            require(parsed.version == 1) { "Versi cadangan tidak didukung (${parsed.version})." }
+            val validBookmarks = parsed.bookmarks
+                .filter { it.surah in 1..114 && it.ayat >= 1 && it.surahName.isNotBlank() }
+                .distinctBy { it.surah to it.ayat }
+                .take(1000)
+            val validLastRead = if (
+                parsed.lastReadSurah != null && parsed.lastReadSurah in 1..114 &&
+                parsed.lastReadAyat != null && parsed.lastReadAyat >= 1
+            ) {
+                parsed.lastReadSurah to parsed.lastReadAyat
+            } else {
+                null
+            }
+            val validLoc = parsed.savedLocation?.takeIf {
+                it.lat.isFinite() && it.lon.isFinite() && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 &&
+                    it.label.isNotBlank() && it.tz.isNotBlank()
+            }
+            return parsed.copy(
+                bookmarks = validBookmarks,
+                lastReadSurah = validLastRead?.first,
+                lastReadAyat = validLastRead?.second,
+                savedLocation = validLoc,
+                prayerOffsetMinutes = parsed.prayerOffsetMinutes.coerceIn(-10, 10),
+            )
+        }
+
         fun resolveAlarmModes(
             modesJson: String?,
             legacyEnabledKeys: Set<String>,
@@ -227,6 +344,9 @@ class UserStore(context: Context) {
             tz = "Asia/Jakarta",
             isGps = false,
         )
+        const val PERM_NOTIFICATIONS = "post_notifications"
+        const val PERM_LOCATION = "location"
+        private const val KEY_ASKED_PERMISSIONS = "asked_permissions"
         private const val KEY_QARI = "selected_qari"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_LAST_SURAH = "last_surah"
@@ -253,3 +373,28 @@ class UserStore(context: Context) {
         private const val KEY_IMSAK_REMINDER = "imsak_reminder_enabled"
     }
 }
+
+@kotlinx.serialization.Serializable
+data class UserBackup(
+    val version: Int = 1,
+    val bookmarks: List<BookmarkEntry> = emptyList(),
+    val lastReadSurah: Int? = null,
+    val lastReadAyat: Int? = null,
+    val savedLocation: SavedLocation? = null,
+    val selectedQariId: String = QariCatalog.DEFAULT_ID,
+    val selectedRegularMuazinId: String = MuazinCatalog.DEFAULT_REGULAR_ID,
+    val selectedFajrMuazinId: String = MuazinCatalog.DEFAULT_FAJR_ID,
+    val alarmModes: Map<String, String> = emptyMap(),
+    val prayerOffsetMinutes: Int = 0,
+    val imsakReminderEnabled: Boolean = false,
+    val themeMode: String = ThemeMode.SYSTEM.name,
+    val dynamicColorEnabled: Boolean = true,
+    val fontSizePreset: String = FontSizePreset.NORMAL.name,
+    val showLatin: Boolean = true,
+    val showTranslation: Boolean = true,
+    val keepScreenOnReading: Boolean = true,
+    val fullReadMode: Boolean = false,
+    val audioPlaybackMode: String = AudioPlaybackMode.SINGLE.name,
+    val updateChannel: String = UpdateChannel.STABLE.name,
+    val autoCheckUpdate: Boolean = true,
+)

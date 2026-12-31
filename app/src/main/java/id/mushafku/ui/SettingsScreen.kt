@@ -1,5 +1,7 @@
 package id.mushafku.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +66,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,12 +79,14 @@ import id.mushafku.data.QariCatalog
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
+import id.mushafku.data.UserStore
 import id.mushafku.prayer.MuazinCatalog
 import id.mushafku.prayer.MuazinInfo
 import id.mushafku.ui.theme.AmiriFontFamily
 import id.mushafku.ui.theme.CardShape
 import id.mushafku.ui.theme.LocalExtraColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val AppCredits = listOf(
@@ -125,6 +133,7 @@ fun SettingsScreen(
     updateStatus: String?,
     updateIsError: Boolean = false,
     latestFoundUpdate: AvailableUpdate?,
+    bottomClearance: Dp = floatingBarBottomSpace(),
     onShowPendingUpdate: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -144,6 +153,8 @@ fun SettingsScreen(
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
+    onExportBackupJson: () -> String = { "{}" },
+    onImportBackupJson: (String) -> Result<Unit> = { Result.success(Unit) },
     onMessage: (String) -> Unit = {},
 ) {
     AnimatedContent(
@@ -258,7 +269,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(floatingBarBottomSpace()))
+                Spacer(Modifier.height(bottomClearance))
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -309,7 +320,7 @@ fun SettingsScreen(
                             onDeleteMuazin = onDeleteMuazin,
                         )
 
-                        SettingsSection.PERMISSIONS -> PermissionsChecklist()
+                        SettingsSection.PERMISSIONS -> PermissionsChecklist(onMessage = onMessage)
 
                         SettingsSection.AUDIO_TEST -> AudioTestSection(
                             alFatihah = alFatihah,
@@ -338,6 +349,9 @@ fun SettingsScreen(
                             onUpdateChannelChange = onUpdateChannelChange,
                             onAutoCheckUpdateChange = onAutoCheckUpdateChange,
                             onCheckUpdateNow = onCheckUpdateNow,
+                            onExportBackupJson = onExportBackupJson,
+                            onImportBackupJson = onImportBackupJson,
+                            onMessage = onMessage,
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -575,25 +589,34 @@ private fun VoicesSettingsContent(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = CardShape,
         ) {
-            Column {
+            Column(modifier = Modifier.selectableGroup()) {
                 MuazinCatalog.regular.forEachIndexed { idx, muazin ->
                     val available = muazin.id in availableMuazins
                     val progress = muazinProgress[muazin.id]
                     val selected = muazin.id == selectedRegularMuazinId
-                    Row(
-                        modifier = Modifier
+                    val rowModifier = if (available) {
+                        Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clickable(enabled = available || progress == null) {
-                                if (available) onSelectRegularMuazin(muazin.id) else onDownloadMuazin(muazin)
-                            }
-                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelectRegularMuazin(muazin.id) },
+                            )
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable(enabled = progress == null) { onDownloadMuazin(muazin) }
+                    }
+                    Row(
+                        modifier = rowModifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
                             selected = selected,
                             enabled = available,
-                            onClick = { if (available) onSelectRegularMuazin(muazin.id) },
+                            onClick = null,
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -670,18 +693,22 @@ private fun VoicesSettingsContent(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = CardShape,
         ) {
-            Column {
+            Column(modifier = Modifier.selectableGroup()) {
                 MuazinCatalog.fajr.forEachIndexed { idx, muazin ->
                     val selected = muazin.id == selectedFajrMuazinId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clickable { onSelectFajrMuazin(muazin.id) }
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelectFajrMuazin(muazin.id) },
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = selected, onClick = { onSelectFajrMuazin(muazin.id) })
+                        RadioButton(selected = selected, onClick = null)
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(muazin.name, style = MaterialTheme.typography.bodyLarge)
@@ -734,8 +761,64 @@ private fun AboutAndUpdateContent(
     onUpdateChannelChange: (UpdateChannel) -> Unit,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     onCheckUpdateNow: () -> Unit,
+    onExportBackupJson: () -> String,
+    onImportBackupJson: (String) -> Result<Unit>,
+    onMessage: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val extra = LocalExtraColors.current
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = onExportBackupJson()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Tidak dapat membuka file tujuan.")
+                }
+            }
+            res.onSuccess {
+                onMessage("Cadangan bookmark dan setelan disimpan.")
+            }.onFailure { err ->
+                onMessage("Gagal ekspor cadangan: ${err.message ?: "kesalahan file"}")
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val readRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            total += n
+                            require(total <= UserStore.MAX_BACKUP_BYTES) { "File cadangan terlalu besar (maks 512 KB)." }
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    } ?: error("Tidak dapat membaca file cadangan.")
+                }
+            }
+            readRes.onSuccess { raw ->
+                onImportBackupJson(raw)
+                    .onSuccess { onMessage("Data cadangan berhasil dipulihkan.") }
+                    .onFailure { err -> onMessage("Gagal impor cadangan: ${err.message ?: "format tidak valid"}") }
+            }.onFailure { err ->
+                onMessage("Gagal membaca file: ${err.message ?: "kesalahan file"}")
+            }
+        }
+    }
     if (latestFoundUpdate != null) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -761,6 +844,42 @@ private fun AboutAndUpdateContent(
                 }
                 Button(onClick = onShowPendingUpdate) {
                     Text("Pasang")
+                }
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = CardShape,
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Cadangkan & Pulihkan Data", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Simpan atau pulihkan bookmark, terakhir dibaca, lokasi, ihtiyat, dan setelan alarm (tanpa file audio MP3).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = { exportLauncher.launch("mushafku-backup.json") },
+                ) {
+                    Text("Ekspor JSON")
+                }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                ) {
+                    Text("Impor JSON")
                 }
             }
         }

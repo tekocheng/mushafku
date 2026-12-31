@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class AudioDownloader(context: Context) {
-    // Store audio in noBackupFilesDir so Android Auto Backup skips multi-MB MP3s.
+    // Keep downloaded MP3s in noBackupFilesDir separately from app prefs/files (allowBackup is also false).
     private val audioRoot = File(context.applicationContext.noBackupFilesDir, "audio")
     private val semaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
 
@@ -61,14 +61,32 @@ class AudioDownloader(context: Context) {
         }
     }
 
+    private suspend fun deleteDirLocked(dir: File): Boolean {
+        if (!dir.exists()) return true
+        var ok = true
+        dir.walkBottomUp().forEach { entry ->
+            if (entry.isFile) {
+                val baseTarget = if (entry.name.endsWith(".part")) {
+                    File(entry.parentFile, entry.name.removeSuffix(".part"))
+                } else {
+                    entry
+                }
+                withTargetLock(baseTarget) {
+                    if (entry.exists() && !entry.delete()) ok = false
+                }
+            } else if (entry.list().isNullOrEmpty()) {
+                if (!entry.delete() && entry.exists()) ok = false
+            }
+        }
+        return ok
+    }
+
     suspend fun deleteSurahAyahs(qariId: String, surahNumber: Int): Boolean = withContext(Dispatchers.IO) {
-        val dir = ayahDirFor(audioRoot, qariId, surahNumber)
-        !dir.exists() || dir.deleteRecursively()
+        deleteDirLocked(ayahDirFor(audioRoot, qariId, surahNumber))
     }
 
     suspend fun deleteQari(qariId: String): Boolean = withContext(Dispatchers.IO) {
-        val dir = File(audioRoot, safeQari(qariId))
-        !dir.exists() || dir.deleteRecursively()
+        deleteDirLocked(File(audioRoot, safeQari(qariId)))
     }
 
     suspend fun download(

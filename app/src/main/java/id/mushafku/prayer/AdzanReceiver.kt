@@ -15,10 +15,8 @@ class AdzanReceiver : BroadcastReceiver() {
             action == PrayerScheduler.ACTION_TRIGGER_ADZAN -> {
                 val slotKey = intent.getStringExtra(PrayerScheduler.EXTRA_SLOT_KEY) ?: return
                 val slot = PrayerSlot.entries.firstOrNull { it.key == slotKey } ?: return
-                val modeName = intent.getStringExtra(PrayerScheduler.EXTRA_ALERT_MODE)
-                val mode = modeName?.let {
-                    runCatching { PrayerAlertMode.valueOf(it) }.getOrNull()
-                } ?: PrayerAlertMode.OFF
+                val mode = id.mushafku.data.AppServices.store(context).getAlarmModes()[slot]
+                    ?: PrayerAlertMode.OFF
                 when (mode) {
                     PrayerAlertMode.OFF -> Unit
                     PrayerAlertMode.SILENT -> AdzanService.showNormalReminder(context, slot)

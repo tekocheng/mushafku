@@ -8,23 +8,23 @@ Gratis · Tanpa iklan · Tanpa pelacak · [GPL-3.0](LICENSE) · Android 8.0+ (`m
 
 Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub Releases](https://github.com/tekocheng/mushafku/releases).
 
-## Fitur (`v0.8.2`)
+## Fitur (`v0.8.3`)
 
-- **Al-Qur'an offline:** 114 surat (6.236 ayat) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, 4 ukuran huruf (`Kecil`–`Ekstra`), toggle Latin/terjemahan, layar tetap menyala saat membaca, salin/bagikan ayat, lompat ke nomor ayat, pencarian isi terjemahan, serta **Mode Full** (tampilan mushaf Arab penuh tanpa gangguan).
+- **Al-Qur'an offline:** 114 surat (6.236 ayat) dan indeks 30 Juz (Mushaf Standar Indonesia / Kemenag RI) berisi teks Arab, transliterasi Latin, terjemahan Indonesia, tafsir Kemenag RI, bookmark, penanda terakhir dibaca, 4 ukuran huruf (`Kecil` s.d. `Ekstra`), toggle Latin/terjemahan, layar tetap menyala saat membaca, navigasi surat sebelumnya/berikutnya, salin/bagikan ayat, lompat ke nomor ayat, pencarian Arab/Latin/terjemahan (ter-cache malas di memori), serta **Mode Full** (tampilan mushaf Arab penuh dengan ketuk ayat untuk putar/bookmark/tafsir/bagikan dan tombol cepat ukuran huruf).
 - **Kutipan harian:** 17 kutipan berbahasa Indonesia (10 ayat Kemenag RI + 7 matan HR. Bukhari). Ketuk kartu untuk membaca teks lengkap.
-- **Murottal (6 qari):** streaming atau unduh offline per surat maupun per ayat (dengan unduh massal, tombol batal, dan mode putar **Sekali** / **Ulang** / **Lanjut**). Pemutaran surat memakai playlist Media3 per ayat agar highlight dan auto-scroll tetap akurat di mode kartu maupun **Mode Full** (butuh unduhan per ayat untuk offline). Penulisan file bersifat atomik (`.part` ke `.mp3`) di `noBackupFilesDir`.
+- **Murottal (6 qari):** streaming atau unduh offline per surat maupun per ayat (dengan unduh massal, tombol batal, mini-player global, dan mode putar **Sekali** / **Ulang Ayat** / **Ulang Surat** / **Lanjut**). Pemutaran surat memakai playlist Media3 per ayat agar highlight dan auto-scroll tetap akurat di mode kartu maupun **Mode Full** (butuh unduhan per ayat untuk offline). Unduhan bertahan saat layar diputar lewat `AppRuntime`. Penulisan file bersifat atomik (`.part` ke `.mp3`) di `noBackupFilesDir`.
 - **Jadwal sholat & widget:** perhitungan offline Kemenag RI memakai `adhan2` dari GPS atau 514 kabupaten/kota di 38 provinsi Indonesia, koreksi menit ihtiyat (`-10` s.d. `+10`), pengingat Imsak, dan widget layar utama terang/gelap.
 - **Ramadhan, Imsakiyah & Kalender Muslim:** jadwal Imsakiyah 29/30 hari Ramadhan (kolom `Imsak`, `Subuh`, dan `Maghrib` tampil tanpa geser) serta 11 hari besar Islam memakai `HijrahDate` (Umm al-Qura) bawaan Android.
 - **Alarm adzan per waktu:** pilih **Mati**, **Notif saja**, **Notif adzan** (suara adzan bawaan lewat `NotificationChannel` tanpa alarm, berhenti saat digeser), atau **Alarm adzan** (alarm penuh menembus mode hening). Tersedia 4 muazin reguler (Nasser al Qatami bawaan offline + 3 unduhan Archive.org) dan 2 opsi adzan Subuh (Misyari Rasyid Al-Afasi bawaan offline atau ikuti muazin reguler).
 - **Kiblat digital:** panduan `Putar ke kiri`, `Putar ke kanan`, atau `Lurus ke kiblat` dalam derajat tabular dengan haptic saat sejajar dan koreksi deklinasi magnet.
-- **Setup awal & Setelan:** panduan instalasi 4 langkah (tema, lokasi, izin notifikasi/alarm/baterai, uji suara). Tab **Simpan** memisahkan bookmark dan file offline; tab **Setelan** membagi pengaturan ke **Tampilan**, **Qari & Muazin**, **Notifikasi & Izin**, **Uji Suara**, dan **Pembaruan & Tentang**.
-- **Pembaruan dalam aplikasi:** cek otomatis tiap 6 jam (jalur **Stabil** atau **CI**) dengan verifikasi wajib `SHA256SUMS.txt` sebelum membuka installer APK.
+- **Setup awal, Cadangan & Setelan:** panduan instalasi 4 langkah (tema, lokasi, izin notifikasi/alarm/baterai dengan fallback ke Setelan saat ditolak permanen, uji suara alarm adzan, uji Notif adzan, dan uji Notif biasa). Tab **Simpan** memisahkan bookmark dan file offline; tab **Setelan** membagi pengaturan ke **Tampilan**, **Qari & Muazin**, **Notifikasi & Izin**, **Uji Suara**, dan **Pembaruan & Tentang** (termasuk ekspor/impor JSON untuk bookmark dan setelan).
+- **Pembaruan dalam aplikasi:** cek otomatis tiap 6 jam (jalur **Stabil** atau **CI**, dengan cooldown 10 menit saat gagal) dan verifikasi wajib `SHA256SUMS.txt` sebelum membuka installer APK.
 - **Antarmuka:** floating pill bar yang mendukung geser antar tab, tema Material You (Android 12+) dengan fallback palet terang/gelap WCAG AA di [DESIGN.md](DESIGN.md), ikon adaptif `<monochrome>`, dan 1 set ikon monoline kustom.
 
 ## Build CI
 
-- Skema versi: `0.8.2-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
-- GitHub Actions (`Build Mushafku APK`) hanya berjalan manual lewat `workflow_dispatch` — tidak ada build otomatis saat push.
+- Skema versi: `0.8.3-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
+- GitHub Actions (`Build Mushafku APK`) menjalankan job `verify` (`testDebugUnitTest` + `lintDebug`) otomatis saat push ke `main` dan pada pull request. Build APK rilis dan publikasi GitHub Releases hanya berjalan manual lewat `workflow_dispatch`.
 - Pilihan `build_mode`: `release-signed` (default), `minified-preview`, atau `debug`. Workflow menjalankan `testDebugUnitTest`, `assembleRelease` (atau `assembleDebug` saat `build_mode=debug`), dan `lintDebug` (error blocking), lalu mengunggah APK dan `SHA256SUMS.txt` ke GitHub Releases saat `publish_release=true`.
 - Build lokal dari arsip sumber (tanpa `.git`/wrapper) memakai Gradle `9.7.1` dan JDK `21`; tanpa `.git`, `versionCode` default kembali ke `1` kecuali `APP_VERSION_CODE` diset.
 - Secret signing yang diperlukan: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `KEY_ALIAS`, dan `KEY_PASSWORD`. Simpan backup keystore di luar repo.
