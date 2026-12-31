@@ -38,7 +38,11 @@ val resolvedVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBl
 
 android {
     namespace = "id.mushafku"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "id.mushafku"

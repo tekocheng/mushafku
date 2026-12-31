@@ -26,7 +26,7 @@ Ambil APK terbaru (`Mushafku-v*.apk`) dan checksum `SHA256SUMS.txt` di [GitHub R
 - Skema versi: `0.8.4-ci.<commitCount>.<shortSha>` (bisa di-override lewat input `version_name`).
 - GitHub Actions (`Build Mushafku APK`) menjalankan job `verify` (`testDebugUnitTest` + `lintDebug`) otomatis saat push ke `main` dan pada pull request. Build APK rilis dan publikasi GitHub Releases hanya berjalan manual lewat `workflow_dispatch`.
 - Pilihan `build_mode`: `release-signed` (default), `minified-preview`, atau `debug`. Workflow menjalankan `testDebugUnitTest`, `assembleRelease` (atau `assembleDebug` saat `build_mode=debug`), dan `lintDebug` (error blocking), lalu mengunggah APK dan `SHA256SUMS.txt` ke GitHub Releases saat `publish_release=true`.
-- Build lokal dari arsip sumber (tanpa `.git`/wrapper) memakai Gradle `9.7.1` dan JDK `21`; tanpa `.git`, `versionCode` default kembali ke `1` kecuali `APP_VERSION_CODE` diset.
+- Build lokal dari arsip sumber (tanpa `.git`/wrapper) memakai Gradle `9.9.4` dan JDK `21`; tanpa `.git`, `versionCode` default kembali ke `1` kecuali `APP_VERSION_CODE` diset.
 - Secret signing yang diperlukan: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `KEY_ALIAS`, dan `KEY_PASSWORD`. Simpan backup keystore di luar repo.
 
 ## Batasan
