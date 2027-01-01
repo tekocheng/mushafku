@@ -15,9 +15,13 @@ import id.mushafku.prayer.PrayerScheduler
 import id.mushafku.prayer.PrayerSlot
 import id.mushafku.prayer.PrayerWidgetProvider
 import id.mushafku.qibla.HeadingMath
+import id.mushafku.ui.AppTab
 import id.mushafku.ui.formatAyatShareText
 import id.mushafku.ui.nextPlaybackTarget
+import id.mushafku.ui.pillTabBoundsPx
 import id.mushafku.ui.playingAyatForSurah
+import id.mushafku.ui.resolvePagerPillState
+import id.mushafku.ui.resolvePillDragTarget
 import id.mushafku.ui.resolvePlaylistStartIndex
 import id.mushafku.ui.resolveRepeatMode
 import id.mushafku.ui.toArabicDigits
@@ -312,5 +316,71 @@ class PrayerAndQiblaTest {
             badVersionThrew = true
         }
         assertTrue(badVersionThrew)
+    }
+
+    @Test
+    fun pagerPillTransitionAndDragBoundsStayInSync() {
+        val dragging = resolvePagerPillState(
+            scrolling = true,
+            currentPage = AppTab.PRAYER.ordinal,
+            settledPage = AppTab.QURAN.ordinal,
+            activeTabName = AppTab.QURAN.name,
+            programmaticTarget = null,
+        )
+        assertEquals(AppTab.PRAYER, dragging.previewTab)
+        assertEquals(AppTab.QURAN.name, dragging.activeTabName)
+        assertFalse(dragging.triggerHaptic)
+
+        // Settling updates activeTabName and clears previewTab together so the pill cannot flash the old tab.
+        val settled = resolvePagerPillState(
+            scrolling = false,
+            currentPage = AppTab.PRAYER.ordinal,
+            settledPage = AppTab.PRAYER.ordinal,
+            activeTabName = AppTab.QURAN.name,
+            programmaticTarget = null,
+        )
+        assertEquals(AppTab.PRAYER.name, settled.activeTabName)
+        assertNull(settled.previewTab)
+        assertTrue(settled.triggerHaptic)
+        assertTrue(settled.clearSettingsSection)
+
+        // Rapid tap glide ignores intermediate pages and only clears programmaticTarget at the target page.
+        val midGlide = resolvePagerPillState(
+            scrolling = true,
+            currentPage = AppTab.QIBLA.ordinal,
+            settledPage = AppTab.QURAN.ordinal,
+            activeTabName = AppTab.SETTINGS.name,
+            programmaticTarget = AppTab.SETTINGS.ordinal,
+        )
+        assertNull(midGlide.previewTab)
+        assertEquals(AppTab.SETTINGS.ordinal, midGlide.programmaticTarget)
+
+        val glideDone = resolvePagerPillState(
+            scrolling = false,
+            currentPage = AppTab.SETTINGS.ordinal,
+            settledPage = AppTab.SETTINGS.ordinal,
+            activeTabName = AppTab.SETTINGS.name,
+            programmaticTarget = AppTab.SETTINGS.ordinal,
+        )
+        assertNull(glideDone.programmaticTarget)
+        assertNull(glideDone.previewTab)
+        assertFalse(glideDone.triggerHaptic)
+
+        val bounds = pillTabBoundsPx(rowWidthPx = 310f, tabCount = 5, selectedIndex = 0, minTabWidthPx = 48f)
+        assertEquals(5, bounds.size)
+        assertEquals(0f, bounds.first().first, 0.001f)
+        assertEquals(310f, bounds.last().second, 0.001f)
+        assertEquals(110f, bounds[0].second - bounds[0].first, 0.001f)
+        assertEquals(50f, bounds[1].second - bounds[1].first, 0.001f)
+        assertEquals(0, resolvePillDragTarget(50f, 310f, 5, 0, 48f))
+        assertEquals(1, resolvePillDragTarget(115f, 310f, 5, 0, 48f))
+        assertEquals(4, resolvePillDragTarget(500f, 310f, 5, 0, 48f))
+        assertEquals(0, resolvePillDragTarget(-20f, 310f, 5, 0, 48f))
+
+        // Narrow row clamps unselected tabs to minTabWidthPx and trims selected tab to keep total width exact.
+        val narrow = pillTabBoundsPx(rowWidthPx = 288f, tabCount = 5, selectedIndex = 2, minTabWidthPx = 48f)
+        assertEquals(48f, narrow[0].second - narrow[0].first, 0.001f)
+        assertEquals(96f, narrow[2].second - narrow[2].first, 0.001f)
+        assertEquals(288f, narrow.last().second, 0.001f)
     }
 }

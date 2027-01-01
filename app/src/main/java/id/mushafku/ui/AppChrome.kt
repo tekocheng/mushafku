@@ -17,14 +17,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -66,19 +59,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -95,6 +89,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class AppTab(val label: String, val iconRes: Int) {
     QURAN("Qur'an", R.drawable.ic_nav_quran),
@@ -114,6 +109,58 @@ fun floatingBarBottomSpace(showMiniPlayer: Boolean = false): Dp =
         (if (showMiniPlayer) MiniPlayerClearance else 0.dp) +
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+internal const val PILL_SELECTED_WEIGHT = 2.2f
+
+internal fun pillTabBoundsPx(
+    rowWidthPx: Float,
+    tabCount: Int,
+    selectedIndex: Int,
+    minTabWidthPx: Float = 0f,
+): List<Pair<Float, Float>> {
+    if (tabCount <= 0 || rowWidthPx <= 0f) return emptyList()
+    val safeSelected = selectedIndex.coerceIn(0, tabCount - 1)
+    val totalWeight = tabCount + (PILL_SELECTED_WEIGHT - 1f)
+    val raw = FloatArray(tabCount) { i ->
+        val w = if (i == safeSelected) PILL_SELECTED_WEIGHT else 1f
+        rowWidthPx * (w / totalWeight)
+    }
+    // Mirror Row's widthIn(min = 48.dp) clamping on narrow screens so drag hit targets stay aligned.
+    val minW = minTabWidthPx.coerceAtMost(rowWidthPx / tabCount)
+    var deficit = 0f
+    for (i in 0 until tabCount) {
+        if (raw[i] < minW) {
+            deficit += minW - raw[i]
+            raw[i] = minW
+        }
+    }
+    if (deficit > 0f && raw[safeSelected] > minW) {
+        raw[safeSelected] = (raw[safeSelected] - deficit).coerceAtLeast(minW)
+    }
+    var x = 0f
+    return List(tabCount) { i ->
+        val start = x
+        x += raw[i]
+        start to x
+    }
+}
+
+internal fun resolvePillDragTarget(
+    xPx: Float,
+    rowWidthPx: Float,
+    tabCount: Int,
+    selectedIndex: Int,
+    minTabWidthPx: Float = 0f,
+): Int? {
+    val bounds = pillTabBoundsPx(rowWidthPx, tabCount, selectedIndex, minTabWidthPx)
+    if (bounds.isEmpty()) return null
+    return bounds.indexOfFirst { (l, r) -> xPx >= l && xPx < r }
+        .takeIf { it >= 0 }
+        ?: bounds.indices.minByOrNull { i ->
+            val (l, r) = bounds[i]
+            abs(xPx - (l + r) * 0.5f)
+        }
+}
+
 /**
  * Floating expanding pill navigation bar modeled after KernelSU-Next (GPL-3.0):
  * active tab smoothly expands to show icon + label, unselected tabs stay compact
@@ -131,8 +178,8 @@ fun FloatingPillNavBar(
     val currentOnSelectTab by rememberUpdatedState(onSelectTab)
     var isDraggingPill by remember { mutableStateOf(false) }
     var dragTargetIndex by remember { mutableIntStateOf(selectedIndex) }
-    val itemBounds = remember { HashMap<Int, Rect>() }
-    val dragStartBounds = remember { HashMap<Int, Rect>() }
+    var dragOriginSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
+    var dragRowWidthPx by remember { mutableStateOf(0f) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
@@ -168,17 +215,19 @@ fun FloatingPillNavBar(
                         .padding(4.dp)
                         .selectableGroup()
                         .pointerInput(Unit) {
+                            val minTabWidthPx = with(density) { 48.dp.toPx() }
+                            val pad = with(density) { 20.dp.toPx() }
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    itemBounds[currentSelectedIndex]?.let { bounds ->
-                                        val pad = with(density) { 20.dp.toPx() }
-                                        if (offset.x in (bounds.left - pad)..(bounds.right + pad)) {
-                                            // Snapshot bounds so spring weight resizing during scrub does not jitter hit targets.
-                                            dragStartBounds.clear()
-                                            dragStartBounds.putAll(itemBounds)
-                                            isDraggingPill = true
-                                            dragTargetIndex = currentSelectedIndex
-                                        }
+                                    val rowW = size.width.toFloat()
+                                    val bounds = pillTabBoundsPx(rowW, tabs.size, currentSelectedIndex, minTabWidthPx)
+                                    val activeBounds = bounds.getOrNull(currentSelectedIndex) ?: return@detectDragGestures
+                                    if (offset.x in (activeBounds.first - pad)..(activeBounds.second + pad)) {
+                                        // Use settled weights instead of mid-spring layout bounds so fast grabs stay accurate.
+                                        dragOriginSelectedIndex = currentSelectedIndex
+                                        dragRowWidthPx = rowW
+                                        isDraggingPill = true
+                                        dragTargetIndex = currentSelectedIndex
                                     }
                                 },
                                 onDragEnd = {
@@ -191,14 +240,13 @@ fun FloatingPillNavBar(
                                 onDrag = { change, _ ->
                                     if (isDraggingPill) {
                                         change.consume()
-                                        val x = change.position.x
-                                        val boundsMap = if (dragStartBounds.isNotEmpty()) dragStartBounds else itemBounds
-                                        val target = boundsMap.entries.firstOrNull { (_, b) ->
-                                            x >= b.left && x < b.right
-                                        } ?: boundsMap.entries.minByOrNull { (_, b) ->
-                                            abs(x - b.center.x)
-                                        }
-                                        val nextIdx = target?.key ?: return@detectDragGestures
+                                        val nextIdx = resolvePillDragTarget(
+                                            xPx = change.position.x,
+                                            rowWidthPx = dragRowWidthPx,
+                                            tabCount = tabs.size,
+                                            selectedIndex = dragOriginSelectedIndex,
+                                            minTabWidthPx = minTabWidthPx,
+                                        ) ?: return@detectDragGestures
                                         if (nextIdx != dragTargetIndex) {
                                             dragTargetIndex = nextIdx
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -211,46 +259,34 @@ fun FloatingPillNavBar(
                 ) {
                     tabs.forEachIndexed { index, tab ->
                         val isSelected = index == if (isDraggingPill) dragTargetIndex else selectedIndex
-                        val weight by animateFloatAsState(
-                            targetValue = if (isSelected) 2.2f else 1f,
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 700f),
-                            label = "pillTabWeight",
+                        // Drive weight, surface, tint, and label from one critically damped spring so nothing pops or desyncs.
+                        val selectionFraction by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = spring(dampingRatio = 1f, stiffness = 550f),
+                            label = "pillTabSelection",
                         )
-                        val containerColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                Color.Transparent
-                            },
-                            animationSpec = spring(dampingRatio = 1f, stiffness = 750f),
-                            label = "pillTabColor",
+                        val clamped = selectionFraction.coerceIn(0f, 1f)
+                        val weight = 1f + (PILL_SELECTED_WEIGHT - 1f) * clamped
+                        val containerColor = lerp(
+                            Color.Transparent,
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            clamped,
                         )
-                        val contentColor = if (isSelected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        val contentColor = lerp(
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            MaterialTheme.colorScheme.onSecondaryContainer,
+                            clamped,
+                        )
+                        val labelReveal = ((clamped - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
                         Surface(
+                            selected = isSelected,
+                            onClick = { onSelectTab(tab) },
                             modifier = Modifier
                                 .weight(weight)
                                 .widthIn(min = 48.dp)
-                                .onGloballyPositioned { coords ->
-                                    val pos = coords.positionInParent()
-                                    itemBounds[index] = Rect(
-                                        left = pos.x,
-                                        top = pos.y,
-                                        right = pos.x + coords.size.width,
-                                        bottom = pos.y + coords.size.height,
-                                    )
-                                }
-                                .clip(CircleShape)
-                                .selectable(
-                                    selected = isSelected,
-                                    role = Role.Tab,
-                                    onClick = { onSelectTab(tab) },
-                                )
                                 .semantics {
+                                    role = Role.Tab
                                     // Avoid reading the tab name twice when the label Text is visible.
                                     contentDescription = tab.label
                                 },
@@ -270,18 +306,20 @@ fun FloatingPillNavBar(
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                 )
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = expandHorizontally(
-                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 750f),
-                                    ) + fadeIn(spring(stiffness = 750f)),
-                                    exit = shrinkHorizontally(
-                                        animationSpec = spring(dampingRatio = 0.9f, stiffness = 750f),
-                                    ) + fadeOut(spring(stiffness = 750f)),
-                                ) {
+                                if (labelReveal > 0.01f) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clearAndSetSemantics {},
+                                        modifier = Modifier
+                                            .clipToBounds()
+                                            .layout { measurable, constraints ->
+                                                val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                                                val width = (placeable.width * labelReveal).roundToInt()
+                                                layout(width, placeable.height) {
+                                                    placeable.placeRelative(0, 0)
+                                                }
+                                            }
+                                            .graphicsLayer { alpha = labelReveal }
+                                            .clearAndSetSemantics {},
                                     ) {
                                         Spacer(Modifier.width(6.dp))
                                         Text(
