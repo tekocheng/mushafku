@@ -76,6 +76,7 @@ import id.mushafku.R
 import id.mushafku.data.AudioDownloader
 import id.mushafku.data.AvailableUpdate
 import id.mushafku.data.FontSizePreset
+import id.mushafku.data.NavBarStyle
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.SurahSummary
 import id.mushafku.data.ThemeMode
@@ -114,6 +115,7 @@ fun SettingsScreen(
     onOpenSection: (SettingsSection?) -> Unit,
     themeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
+    navBarStyle: NavBarStyle = NavBarStyle.PILL,
     fontSizePreset: FontSizePreset,
     showLatin: Boolean,
     showTranslation: Boolean,
@@ -138,6 +140,7 @@ fun SettingsScreen(
     onShowPendingUpdate: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onNavBarStyleChange: (NavBarStyle) -> Unit = {},
     onFontSizeChange: (FontSizePreset) -> Unit,
     onShowLatinChange: (Boolean) -> Unit,
     onShowTranslationChange: (Boolean) -> Unit,
@@ -187,7 +190,7 @@ fun SettingsScreen(
                     Triple(
                         SettingsSection.DISPLAY,
                         R.drawable.ic_palette,
-                        "${themeMode.displayLabel()} · Huruf ${fontSizePreset.label}",
+                        "${themeMode.displayLabel()} · Huruf ${fontSizePreset.label} · Nav ${navBarStyle.label}",
                     ),
                     Triple(
                         SettingsSection.VOICES,
@@ -295,12 +298,14 @@ fun SettingsScreen(
                         SettingsSection.DISPLAY -> DisplaySettingsContent(
                             themeMode = themeMode,
                             dynamicColorEnabled = dynamicColorEnabled,
+                            navBarStyle = navBarStyle,
                             fontSizePreset = fontSizePreset,
                             showLatin = showLatin,
                             showTranslation = showTranslation,
                             keepScreenOnReading = keepScreenOnReading,
                             onThemeChange = onThemeChange,
                             onDynamicColorChange = onDynamicColorChange,
+                            onNavBarStyleChange = onNavBarStyleChange,
                             onFontSizeChange = onFontSizeChange,
                             onShowLatinChange = onShowLatinChange,
                             onShowTranslationChange = onShowTranslationChange,
@@ -367,12 +372,14 @@ fun SettingsScreen(
 private fun DisplaySettingsContent(
     themeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
+    navBarStyle: NavBarStyle,
     fontSizePreset: FontSizePreset,
     showLatin: Boolean,
     showTranslation: Boolean,
     keepScreenOnReading: Boolean,
     onThemeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onNavBarStyleChange: (NavBarStyle) -> Unit,
     onFontSizeChange: (FontSizePreset) -> Unit,
     onShowLatinChange: (Boolean) -> Unit,
     onShowTranslationChange: (Boolean) -> Unit,
@@ -385,6 +392,30 @@ private fun DisplaySettingsContent(
         onThemeChange = onThemeChange,
         onDynamicColorChange = onDynamicColorChange,
     )
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Navigasi", style = MaterialTheme.typography.titleMedium)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            val styles = NavBarStyle.entries
+            styles.forEachIndexed { index, style ->
+                SegmentedButton(
+                    selected = navBarStyle == style,
+                    onClick = { onNavBarStyleChange(style) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = styles.size),
+                    colors = segmentedButtonColors(),
+                    icon = {},
+                    label = {
+                        Text(
+                            style.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Ukuran Huruf Al-Qur'an", style = MaterialTheme.typography.titleMedium)

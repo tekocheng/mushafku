@@ -13,7 +13,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -83,6 +85,7 @@ import id.mushafku.data.AudioPlaybackMode
 import id.mushafku.data.CityPreset
 import id.mushafku.data.DailyQuote
 import id.mushafku.data.FontSizePreset
+import id.mushafku.data.NavBarStyle
 import id.mushafku.data.QariCatalog
 import id.mushafku.data.QuranRepository
 import id.mushafku.data.SavedLocation
@@ -284,6 +287,7 @@ private fun MushafkuApp(
     var keepScreenOnReading by remember { mutableStateOf(store.keepScreenOnReading) }
     var fullReadMode by remember { mutableStateOf(store.fullReadMode) }
     var audioPlaybackMode by remember { mutableStateOf(store.audioPlaybackMode) }
+    var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
@@ -820,7 +824,7 @@ private fun MushafkuApp(
     val showReaderMiniPlayer = currentSurahTarget != null &&
         activeMiniInfo != null &&
         (activeMiniInfo.surah != currentSurahTarget.first || activeMiniInfo.qariId != selectedQariId)
-    val mainBottomClearance = floatingBarBottomSpace(showMiniPlayer = showMainMiniPlayer)
+    val mainBottomClearance = floatingBarBottomSpace(showMiniPlayer = showMainMiniPlayer, navBarStyle = navBarStyle)
     val screenKey = when {
         !setupCompleted -> "wizard"
         currentSurahTarget != null -> "reader:${currentSurahTarget.first}:${currentSurahTarget.second ?: 0}"
@@ -829,14 +833,18 @@ private fun MushafkuApp(
     val isMainScreen = screenKey == "main"
     val pagerState = rememberPagerState(initialPage = activeTab.ordinal) { AppTab.entries.size }
     val haptics = LocalHapticFeedback.current
+    val pagePositionProvider = remember(pagerState) {
+        { (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, AppTab.entries.lastIndex.toFloat()) }
+    }
     var wasMainScreen by remember { mutableStateOf(isMainScreen) }
     var programmaticTarget by remember { mutableStateOf<Int?>(null) }
-    var previewTab by remember { mutableStateOf<AppTab?>(null) }
 
     fun selectMainTab(tab: AppTab) {
         openSettingsSectionName = null
         programmaticTarget = tab.ordinal
-        previewTab = null
+        if (tab.ordinal != pagerState.currentPage) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
         tabTapSeq++
         activeTabName = tab.name
     }
@@ -850,14 +858,11 @@ private fun MushafkuApp(
     }
 
     LaunchedEffect(pagerState) {
-        snapshotFlow {
-            Triple(pagerState.isScrollInProgress, pagerState.currentPage, pagerState.settledPage)
-        }
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
             .distinctUntilChanged()
-            .collect { (scrolling, current, settled) ->
+            .collect { (scrolling, settled) ->
                 val update = resolvePagerPillState(
                     scrolling = scrolling,
-                    currentPage = current,
                     settledPage = settled,
                     activeTabName = activeTabName,
                     programmaticTarget = programmaticTarget,
@@ -866,8 +871,6 @@ private fun MushafkuApp(
                 if (update.clearSettingsSection) openSettingsSectionName = null
                 if (update.activeTabName != activeTabName) activeTabName = update.activeTabName
                 if (update.triggerHaptic) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                // Clear after activeTabName updates in the same dispatch so the pill never flashes the old tab.
-                previewTab = update.previewTab
             }
     }
 
@@ -878,12 +881,17 @@ private fun MushafkuApp(
                 pagerState.isScrollInProgress)
         ) {
             programmaticTarget = activeTab.ordinal
-            previewTab = null
             // Snap immediately when returning from reader (e.g. opened from Simpan) so exit animation cannot strand pager.
             if (!wasMainScreen) {
                 pagerState.scrollToPage(activeTab.ordinal)
             } else {
-                pagerState.animateScrollToPage(activeTab.ordinal)
+                pagerState.animateScrollToPage(
+                    page = activeTab.ordinal,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
             }
             if (programmaticTarget == activeTab.ordinal) {
                 programmaticTarget = null
@@ -1160,6 +1168,7 @@ private fun MushafkuApp(
                                 onOpenSection = { openSettingsSectionName = it?.name },
                                 themeMode = themeMode,
                                 dynamicColorEnabled = dynamicColorEnabled,
+                                navBarStyle = navBarStyle,
                                 fontSizePreset = fontSizePreset,
                                 showLatin = showLatin,
                                 showTranslation = showTranslation,
@@ -1184,6 +1193,10 @@ private fun MushafkuApp(
                                 onShowPendingUpdate = runtime::showPendingUpdateDialog,
                                 onThemeChange = onThemeChange,
                                 onDynamicColorChange = onDynamicColorChange,
+                                onNavBarStyleChange = { style ->
+                                    navBarStyle = style
+                                    store.navBarStyle = style
+                                },
                                 onFontSizeChange = { preset ->
                                     fontSizePreset = preset
                                     store.fontSizePreset = preset
@@ -1237,6 +1250,7 @@ private fun MushafkuApp(
                                         keepScreenOnReading = store.keepScreenOnReading
                                         fullReadMode = store.fullReadMode
                                         audioPlaybackMode = store.audioPlaybackMode
+                                        navBarStyle = store.navBarStyle
                                         val prevChannel = updateChannel
                                         updateChannel = store.updateChannel
                                         if (prevChannel != updateChannel) runtime.changeUpdateChannel(updateChannel)
@@ -1280,7 +1294,9 @@ private fun MushafkuApp(
                             subtitle = info.subtitle,
                             isPlaying = playback.isPlaying,
                             isBuffering = playback.isBuffering,
-                            modifier = Modifier.padding(bottom = if (showFloatingBar) 0.dp else 8.dp),
+                            modifier = Modifier.padding(
+                                bottom = if (showFloatingBar && navBarStyle == NavBarStyle.PILL) 0.dp else 8.dp,
+                            ),
                             onOpen = {
                                 if (currentSurahTarget == null) returnTabName = activeTabName
                                 if (info.qariId != selectedQariId) selectQari(info.qariId)
@@ -1297,10 +1313,18 @@ private fun MushafkuApp(
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(180)),
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
                 ) {
-                    FloatingPillNavBar(
-                        activeTab = previewTab ?: activeTab,
-                        onSelectTab = ::selectMainTab,
-                    )
+                    if (navBarStyle == NavBarStyle.BAR) {
+                        CompactBottomNavBar(
+                            selectedIndex = pagerState.currentPage,
+                            onSelectTab = ::selectMainTab,
+                        )
+                    } else {
+                        FloatingPillNavBar(
+                            selectedIndex = pagerState.currentPage,
+                            pagePositionProvider = pagePositionProvider,
+                            onSelectTab = ::selectMainTab,
+                        )
+                    }
                 }
             }
         }
@@ -1399,7 +1423,6 @@ private fun MushafkuApp(
 
 internal data class PagerPillUpdate(
     val activeTabName: String,
-    val previewTab: AppTab?,
     val programmaticTarget: Int?,
     val triggerHaptic: Boolean,
     val clearSettingsSection: Boolean,
@@ -1407,36 +1430,27 @@ internal data class PagerPillUpdate(
 
 internal fun resolvePagerPillState(
     scrolling: Boolean,
-    currentPage: Int,
     settledPage: Int,
     activeTabName: String,
     programmaticTarget: Int?,
 ): PagerPillUpdate {
     if (scrolling) {
-        return PagerPillUpdate(
-            activeTabName = activeTabName,
-            previewTab = if (programmaticTarget == null) AppTab.entries.getOrNull(currentPage) else null,
-            programmaticTarget = programmaticTarget,
-            triggerHaptic = false,
-            clearSettingsSection = false,
-        )
+        return PagerPillUpdate(activeTabName, programmaticTarget, triggerHaptic = false, clearSettingsSection = false)
     }
     if (programmaticTarget != null) {
         val done = settledPage == programmaticTarget
         return PagerPillUpdate(
             activeTabName = activeTabName,
-            previewTab = null,
             programmaticTarget = if (done) null else programmaticTarget,
             triggerHaptic = false,
             clearSettingsSection = false,
         )
     }
     val target = AppTab.entries.getOrNull(settledPage)
-        ?: return PagerPillUpdate(activeTabName, null, null, false, false)
+        ?: return PagerPillUpdate(activeTabName, null, triggerHaptic = false, clearSettingsSection = false)
     val changed = target.name != activeTabName
     return PagerPillUpdate(
         activeTabName = target.name,
-        previewTab = null,
         programmaticTarget = null,
         triggerHaptic = changed,
         clearSettingsSection = changed,

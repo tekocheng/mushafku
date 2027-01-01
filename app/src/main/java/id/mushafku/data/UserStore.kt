@@ -10,6 +10,11 @@ import kotlinx.serialization.json.Json
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class NavBarStyle(val label: String) {
+    PILL("Kapsul"),
+    BAR("Bawah"),
+}
+
 enum class AudioPlaybackMode(val label: String) {
     SINGLE("Sekali"),
     REPEAT_ONE("Ulang Ayat"),
@@ -163,6 +168,10 @@ class UserStore(context: Context) {
         get() = readEnum(KEY_AUDIO_PLAYBACK_MODE, AudioPlaybackMode.SINGLE)
         set(value) = prefs.edit { putString(KEY_AUDIO_PLAYBACK_MODE, value.name) }
 
+    var navBarStyle: NavBarStyle
+        get() = readEnum(KEY_NAV_BAR_STYLE, NavBarStyle.PILL)
+        set(value) = prefs.edit { putString(KEY_NAV_BAR_STYLE, value.name) }
+
     var prayerOffsetMinutes: Int
         get() = prefs.getInt(KEY_PRAYER_OFFSET_MIN, 0).coerceIn(-10, 10)
         set(value) = prefs.edit { putInt(KEY_PRAYER_OFFSET_MIN, value.coerceIn(-10, 10)) }
@@ -234,6 +243,7 @@ class UserStore(context: Context) {
             keepScreenOnReading = keepScreenOnReading,
             fullReadMode = fullReadMode,
             audioPlaybackMode = audioPlaybackMode.name,
+            navBarStyle = navBarStyle.name,
             updateChannel = updateChannel.name,
             autoCheckUpdate = autoCheckUpdate,
         )
@@ -253,6 +263,7 @@ class UserStore(context: Context) {
             val safeTheme = runCatching { ThemeMode.valueOf(backup.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
             val safeFont = runCatching { FontSizePreset.valueOf(backup.fontSizePreset) }.getOrDefault(FontSizePreset.NORMAL)
             val safePlay = runCatching { AudioPlaybackMode.valueOf(backup.audioPlaybackMode) }.getOrDefault(AudioPlaybackMode.SINGLE)
+            val safeNavBar = runCatching { NavBarStyle.valueOf(backup.navBarStyle) }.getOrDefault(NavBarStyle.PILL)
             val safeChannel = runCatching { UpdateChannel.valueOf(backup.updateChannel) }.getOrDefault(UpdateChannel.STABLE)
             val rawModes = resolvedAlarmModes.entries.associate { it.key.key to it.value.name }
             prefs.edit {
@@ -280,6 +291,7 @@ class UserStore(context: Context) {
                 putBoolean(KEY_KEEP_SCREEN_ON, backup.keepScreenOnReading)
                 putBoolean(KEY_FULL_READ_MODE, backup.fullReadMode)
                 putString(KEY_AUDIO_PLAYBACK_MODE, safePlay.name)
+                putString(KEY_NAV_BAR_STYLE, safeNavBar.name)
                 putString(KEY_UPDATE_CHANNEL, safeChannel.name)
                 putBoolean(KEY_AUTO_CHECK_UPDATE, backup.autoCheckUpdate)
             }
@@ -374,6 +386,7 @@ class UserStore(context: Context) {
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on_reading"
         private const val KEY_FULL_READ_MODE = "full_read_mode"
         private const val KEY_AUDIO_PLAYBACK_MODE = "audio_playback_mode"
+        private const val KEY_NAV_BAR_STYLE = "nav_bar_style"
         private const val KEY_PRAYER_OFFSET_MIN = "prayer_offset_min"
         private const val KEY_IMSAK_REMINDER = "imsak_reminder_enabled"
     }
@@ -400,6 +413,7 @@ data class UserBackup(
     val keepScreenOnReading: Boolean = true,
     val fullReadMode: Boolean = false,
     val audioPlaybackMode: String = AudioPlaybackMode.SINGLE.name,
+    val navBarStyle: String = NavBarStyle.PILL.name,
     val updateChannel: String = UpdateChannel.STABLE.name,
     val autoCheckUpdate: Boolean = true,
 )

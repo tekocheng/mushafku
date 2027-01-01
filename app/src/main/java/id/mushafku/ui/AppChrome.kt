@@ -17,10 +17,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +30,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,10 +41,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,44 +58,34 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import id.mushafku.R
+import id.mushafku.data.NavBarStyle
 import id.mushafku.data.ThemeMode
 import id.mushafku.data.UpdateChannel
 import id.mushafku.ui.theme.CardShape
+import id.mushafku.ui.theme.LocalExtraColors
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 enum class AppTab(val label: String, val iconRes: Int) {
     QURAN("Qur'an", R.drawable.ic_nav_quran),
@@ -99,239 +95,202 @@ enum class AppTab(val label: String, val iconRes: Int) {
     SETTINGS("Setelan", R.drawable.ic_settings),
 }
 
-// Bar height above system navigation bar: 52dp min item + 8dp row padding + 28dp outer padding + 8dp clearance.
-private val FloatingBarClearance = 96.dp
+// Bar height above system navigation bar: 56dp pill + 20dp vertical pad + 8dp clearance, or 64dp docked bar + 8dp.
+private val FloatingBarClearance = 84.dp
+private val CompactBarClearance = 72.dp
 val MiniPlayerClearance = 76.dp
 
 @Composable
-fun floatingBarBottomSpace(showMiniPlayer: Boolean = false): Dp =
-    FloatingBarClearance +
+fun floatingBarBottomSpace(
+    showMiniPlayer: Boolean = false,
+    navBarStyle: NavBarStyle = NavBarStyle.PILL,
+): Dp =
+    (if (navBarStyle == NavBarStyle.BAR) CompactBarClearance else FloatingBarClearance) +
         (if (showMiniPlayer) MiniPlayerClearance else 0.dp) +
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-internal const val PILL_SELECTED_WEIGHT = 2.2f
-
-internal fun pillTabBoundsPx(
-    rowWidthPx: Float,
-    tabCount: Int,
-    selectedIndex: Int,
-    minTabWidthPx: Float = 0f,
-): List<Pair<Float, Float>> {
-    if (tabCount <= 0 || rowWidthPx <= 0f) return emptyList()
-    val safeSelected = selectedIndex.coerceIn(0, tabCount - 1)
-    val totalWeight = tabCount + (PILL_SELECTED_WEIGHT - 1f)
-    val raw = FloatArray(tabCount) { i ->
-        val w = if (i == safeSelected) PILL_SELECTED_WEIGHT else 1f
-        rowWidthPx * (w / totalWeight)
-    }
-    // Mirror Row's widthIn(min = 48.dp) clamping on narrow screens so drag hit targets stay aligned.
-    val minW = minTabWidthPx.coerceAtMost(rowWidthPx / tabCount)
-    var deficit = 0f
-    for (i in 0 until tabCount) {
-        if (raw[i] < minW) {
-            deficit += minW - raw[i]
-            raw[i] = minW
-        }
-    }
-    if (deficit > 0f && raw[safeSelected] > minW) {
-        raw[safeSelected] = (raw[safeSelected] - deficit).coerceAtLeast(minW)
-    }
-    var x = 0f
-    return List(tabCount) { i ->
-        val start = x
-        x += raw[i]
-        start to x
-    }
-}
-
-internal fun resolvePillDragTarget(
-    xPx: Float,
-    rowWidthPx: Float,
-    tabCount: Int,
-    selectedIndex: Int,
-    minTabWidthPx: Float = 0f,
-): Int? {
-    val bounds = pillTabBoundsPx(rowWidthPx, tabCount, selectedIndex, minTabWidthPx)
-    if (bounds.isEmpty()) return null
-    return bounds.indexOfFirst { (l, r) -> xPx >= l && xPx < r }
-        .takeIf { it >= 0 }
-        ?: bounds.indices.minByOrNull { i ->
-            val (l, r) = bounds[i]
-            abs(xPx - (l + r) * 0.5f)
-        }
-}
-
 /**
- * Floating expanding pill navigation bar modeled after KernelSU-Next (GPL-3.0):
- * active tab smoothly expands to show icon + label, unselected tabs stay compact
- * icon circles, and dragging across the active pill scrubs between tabs.
+ * Compact floating icon pill modeled after Kuro's MinimalPillNavBar:
+ * equal-width tabs stay stationary while one indicator tracks HorizontalPager in the draw phase.
  */
 @Composable
 fun FloatingPillNavBar(
-    activeTab: AppTab,
+    selectedIndex: Int,
+    pagePositionProvider: () -> Float,
     onSelectTab: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tabs = AppTab.entries
-    val selectedIndex = activeTab.ordinal
-    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
-    val currentOnSelectTab by rememberUpdatedState(onSelectTab)
-    var isDraggingPill by remember { mutableStateOf(false) }
-    var dragTargetIndex by remember { mutableIntStateOf(selectedIndex) }
-    var dragOriginSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
-    var dragRowWidthPx by remember { mutableStateOf(0f) }
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
     val density = LocalDensity.current
-    val haptics = LocalHapticFeedback.current
+    val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val pillSurface = scheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.95f else 0.97f)
+    val pillBorder = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        val horizontalPad = when {
-            maxWidth > 600.dp -> 32.dp
-            maxWidth > 400.dp -> 24.dp
-            else -> 12.dp
-        }
-        val barWidth = minOf(maxWidth - horizontalPad * 2, 440.dp)
-
-        Box(
+        Surface(
             modifier = Modifier
+                .widthIn(max = 320.dp)
                 .fillMaxWidth()
-                .padding(horizontal = horizontalPad, vertical = 14.dp),
-            contentAlignment = Alignment.Center,
+                .height(56.dp),
+            shape = CircleShape,
+            color = pillSurface,
+            border = BorderStroke(0.75.dp, pillBorder),
+            // Single focal floating element per antislop-ui.
+            shadowElevation = 6.dp,
+            tonalElevation = 0.dp,
         ) {
-            Surface(
-                modifier = Modifier.width(barWidth),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                // Single focal floating element per antislop-ui; tonal surface replaces wireframe border.
-                shadowElevation = 4.dp,
-                tonalElevation = 0.dp,
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
+                val tabWidthDp = maxWidth / tabs.size
+                val tabWidthPx = with(density) { tabWidthDp.toPx() }
+                val indicatorWidth = (tabWidthDp - 4.dp).coerceAtLeast(48.dp)
+
+                Box(
+                    modifier = Modifier
+                        .width(tabWidthDp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val pos = pagePositionProvider().coerceIn(0f, tabs.lastIndex.toFloat())
+                            translationX = dir * pos * tabWidthPx
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = indicatorWidth, height = 44.dp)
+                            .clip(CircleShape)
+                            .background(scheme.secondaryContainer),
+                    )
+                }
+
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp)
-                        .selectableGroup()
-                        .pointerInput(Unit) {
-                            val minTabWidthPx = with(density) { 48.dp.toPx() }
-                            val pad = with(density) { 20.dp.toPx() }
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    val rowW = size.width.toFloat()
-                                    val bounds = pillTabBoundsPx(rowW, tabs.size, currentSelectedIndex, minTabWidthPx)
-                                    val activeBounds = bounds.getOrNull(currentSelectedIndex) ?: return@detectDragGestures
-                                    if (offset.x in (activeBounds.first - pad)..(activeBounds.second + pad)) {
-                                        // Use settled weights instead of mid-spring layout bounds so fast grabs stay accurate.
-                                        dragOriginSelectedIndex = currentSelectedIndex
-                                        dragRowWidthPx = rowW
-                                        isDraggingPill = true
-                                        dragTargetIndex = currentSelectedIndex
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (isDraggingPill) {
-                                        currentOnSelectTab(tabs[dragTargetIndex])
-                                        isDraggingPill = false
-                                    }
-                                },
-                                onDragCancel = { isDraggingPill = false },
-                                onDrag = { change, _ ->
-                                    if (isDraggingPill) {
-                                        change.consume()
-                                        val nextIdx = resolvePillDragTarget(
-                                            xPx = change.position.x,
-                                            rowWidthPx = dragRowWidthPx,
-                                            tabCount = tabs.size,
-                                            selectedIndex = dragOriginSelectedIndex,
-                                            minTabWidthPx = minTabWidthPx,
-                                        ) ?: return@detectDragGestures
-                                        if (nextIdx != dragTargetIndex) {
-                                            dragTargetIndex = nextIdx
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                    }
-                                },
-                            )
-                        },
+                        .fillMaxSize()
+                        .selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tabs.forEachIndexed { index, tab ->
-                        val isSelected = index == if (isDraggingPill) dragTargetIndex else selectedIndex
-                        // Drive weight, surface, tint, and label from one critically damped spring so nothing pops or desyncs.
-                        val selectionFraction by animateFloatAsState(
-                            targetValue = if (isSelected) 1f else 0f,
-                            animationSpec = spring(dampingRatio = 1f, stiffness = 550f),
-                            label = "pillTabSelection",
+                    tabs.forEachIndexed { idx, tab ->
+                        val selected = idx == selectedIndex
+                        val iconColor by animateColorAsState(
+                            targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "pillIconColor",
                         )
-                        val clamped = selectionFraction.coerceIn(0f, 1f)
-                        val weight = 1f + (PILL_SELECTED_WEIGHT - 1f) * clamped
-                        val containerColor = lerp(
-                            Color.Transparent,
-                            MaterialTheme.colorScheme.secondaryContainer,
-                            clamped,
-                        )
-                        val contentColor = lerp(
-                            MaterialTheme.colorScheme.onSurfaceVariant,
-                            MaterialTheme.colorScheme.onSecondaryContainer,
-                            clamped,
-                        )
-                        val labelReveal = ((clamped - 0.35f) / 0.65f).coerceIn(0f, 1f)
-
-                        Surface(
-                            selected = isSelected,
-                            onClick = { onSelectTab(tab) },
+                        Box(
                             modifier = Modifier
-                                .weight(weight)
-                                .widthIn(min = 48.dp)
-                                .semantics {
-                                    role = Role.Tab
-                                    // Avoid reading the tab name twice when the label Text is visible.
-                                    contentDescription = tab.label
-                                },
-                            shape = CircleShape,
-                            color = containerColor,
-                            contentColor = contentColor,
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = { onSelectTab(tab) },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = 52.dp)
-                                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    painter = painterResource(tab.iconRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                if (labelReveal > 0.01f) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clipToBounds()
-                                            .layout { measurable, constraints ->
-                                                val placeable = measurable.measure(constraints.copy(minWidth = 0))
-                                                val width = (placeable.width * labelReveal).roundToInt()
-                                                layout(width, placeable.height) {
-                                                    placeable.placeRelative(0, 0)
-                                                }
-                                            }
-                                            .graphicsLayer { alpha = labelReveal }
-                                            .clearAndSetSemantics {},
-                                    ) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
+                            Icon(
+                                painter = painterResource(tab.iconRes),
+                                contentDescription = tab.label,
+                                tint = iconColor,
+                                modifier = Modifier.size(if (selected) 22.dp else 20.dp),
+                            )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactBottomNavBar(
+    selectedIndex: Int,
+    onSelectTab: (AppTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = AppTab.entries
+    val scheme = MaterialTheme.colorScheme
+    val extra = LocalExtraColors.current
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = scheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider(color = extra.divider)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEachIndexed { idx, tab ->
+                    val selected = idx == selectedIndex
+                    val indicatorColor by animateColorAsState(
+                        targetValue = if (selected) scheme.secondaryContainer else Color.Transparent,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "compactNavIndicator",
+                    )
+                    val iconColor by animateColorAsState(
+                        targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "compactNavIcon",
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "compactNavText",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 64.dp)
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
+                                onClick = { onSelectTab(tab) },
+                            )
+                            .padding(horizontal = 2.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 48.dp, height = 26.dp)
+                                .clip(CircleShape)
+                                .background(indicatorColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(tab.iconRes),
+                                contentDescription = null,
+                                tint = iconColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
