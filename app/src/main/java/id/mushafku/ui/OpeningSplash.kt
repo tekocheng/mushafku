@@ -66,10 +66,10 @@ fun OpeningSplash(onFinished: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_nav_quran),
+                painter = painterResource(R.drawable.ic_mushafku_mark),
                 contentDescription = null,
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(80.dp)
                     .graphicsLayer {
                         val p = emblemProgress.value
                         alpha = p

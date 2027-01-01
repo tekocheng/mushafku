@@ -156,7 +156,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
             )
             val channelLabel = if (update.isPrerelease) "CI" else "Stabil"
             val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_mosque_dome)
+                .setSmallIcon(R.drawable.ic_mushafku_mark)
                 .setContentTitle("Update Mushafku ${update.tagName}")
                 .setContentText("Jalur $channelLabel tersedia. Ketuk untuk mengunduh dan memasang.")
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
