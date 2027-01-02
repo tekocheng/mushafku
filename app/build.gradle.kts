@@ -4,6 +4,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// Apply google-services only when Firebase config is present so FOSS/CI builds without it still pass.
+val googleServicesFile = file("google-services.json")
+if (googleServicesFile.isFile) {
+    apply(plugin = "com.google.gms.google-services")
+    // Skip debug Firebase generation unless id.mushafku.debug is registered in google-services.json.
+    if (!googleServicesFile.readText().contains("\"id.mushafku.debug\"")) {
+        tasks.matching { it.name == "processDebugGoogleServices" }.configureEach {
+            enabled = false
+        }
+    }
+}
+
 val gitCommitCount = runCatching {
     val exec = providers.exec {
         workingDir(rootProject.projectDir)
@@ -149,6 +161,8 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3Version")
 
     implementation("com.batoulapps.adhan:adhan2:0.0.7")
+    implementation("com.google.android.gms:play-services-base:18.11.1")
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 

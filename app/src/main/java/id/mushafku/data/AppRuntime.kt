@@ -78,10 +78,23 @@ class AppRuntime(
     private val _readyUpdateApk = MutableStateFlow<java.io.File?>(null)
     val readyUpdateApk: StateFlow<java.io.File?> = _readyUpdateApk.asStateFlow()
 
+    private val _fcmActive = MutableStateFlow(PushManager.isFcmActive(appContext))
+    val fcmActive: StateFlow<Boolean> = _fcmActive.asStateFlow()
+
     private val audioJobs = mutableMapOf<String, Job>()
     private val muazinJobs = mutableMapOf<String, Job>()
     private val batchJobs = mutableMapOf<String, Job>()
     private val deletingPrefixes = mutableMapOf<String, Int>()
+    private var pushSyncJob: Job? = null
+    private var pushSyncPending: Boolean = false
+
+    init {
+        scope.launch {
+            PushManager.statusChanged.collect {
+                _fcmActive.value = PushManager.isFcmActive(appContext)
+            }
+        }
+    }
 
     private fun isDeleting(key: String): Boolean =
         deletingPrefixes.keys.any { key.startsWith(it) }
@@ -376,6 +389,24 @@ class AppRuntime(
         }
     }
 
+    fun syncPushRegistration() {
+        if (pushSyncJob?.isActive == true) {
+            pushSyncPending = true
+            return
+        }
+        pushSyncJob = scope.launch {
+            try {
+                do {
+                    pushSyncPending = false
+                    PushManager.syncRegistration(appContext)
+                    _fcmActive.value = PushManager.isFcmActive(appContext)
+                } while (pushSyncPending)
+            } finally {
+                _fcmActive.value = PushManager.isFcmActive(appContext)
+            }
+        }
+    }
+
     fun changeUpdateChannel(ch: UpdateChannel) {
         updateCheckJob?.cancel()
         updateCheckJob = null
@@ -389,6 +420,7 @@ class AppRuntime(
         _latestFoundUpdate.value = null
         _updateStatus.value = null
         _updateIsError.value = false
+        syncPushRegistration()
     }
 
     fun maybeAutoCheckUpdate(currentVersionName: String, channel: UpdateChannel, enabled: Boolean) {

@@ -11,3 +11,4 @@ local.properties
 BACKUP-INFO.txt
 *.apk
 *.aab
+app/google-services.json

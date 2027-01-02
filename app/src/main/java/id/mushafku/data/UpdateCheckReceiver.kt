@@ -56,8 +56,9 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                                         dismissedTag = store.dismissedUpdateTag,
                                     )
                                 ) {
-                                    postUpdateNotification(appContext, result.update)
-                                    store.notifiedUpdateTag = result.update.tagName
+                                    if (postUpdateNotification(appContext, result.update)) {
+                                        store.notifiedUpdateTag = result.update.tagName
+                                    }
                                 }
                             }
                             UpdateCheckResult.UpToDate -> {
@@ -131,17 +132,30 @@ class UpdateCheckReceiver : BroadcastReceiver() {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
         }
 
-        private fun postUpdateNotification(context: Context, update: AvailableUpdate) {
+        internal fun postUpdateNotification(context: Context, update: AvailableUpdate): Boolean =
+            postUpdateNotification(
+                context = context,
+                tagName = update.tagName,
+                isPrerelease = update.isPrerelease,
+            )
+
+        internal fun postUpdateNotification(
+            context: Context,
+            tagName: String,
+            isPrerelease: Boolean,
+            title: String? = null,
+            body: String? = null,
+        ): Boolean {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS,
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
-                return
+                return false
             }
             ensureChannel(context)
-            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return false
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -154,18 +168,22 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val channelLabel = if (update.isPrerelease) "CI" else "Stabil"
+            val channelLabel = if (isPrerelease) "CI" else "Stabil"
+            val resolvedTitle = title?.trim().orEmpty().ifBlank { "Update Mushafku $tagName" }
+            val resolvedBody = body?.trim().orEmpty().ifBlank {
+                "Jalur $channelLabel tersedia. Ketuk untuk mengunduh dan memasang."
+            }
             val notif = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_mushafku_mark)
-                .setContentTitle("Update Mushafku ${update.tagName}")
-                .setContentText("Jalur $channelLabel tersedia. Ketuk untuk mengunduh dan memasang.")
+                .setContentTitle(resolvedTitle)
+                .setContentText(resolvedBody)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(pi)
                 .build()
-            nm.notify(NOTIF_ID, notif)
+            return runCatching { nm.notify(NOTIF_ID, notif) }.isSuccess
         }
     }
 }

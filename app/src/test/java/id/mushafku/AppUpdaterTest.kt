@@ -2,6 +2,7 @@ package id.mushafku
 
 import id.mushafku.data.AppUpdater
 import id.mushafku.data.ParsedVersion
+import id.mushafku.data.PushManager
 import id.mushafku.data.UpdateChannel
 import id.mushafku.data.UpdateCheckReceiver
 import org.junit.Assert.assertEquals
@@ -244,5 +245,134 @@ class AppUpdaterTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun fcmTopicsPayloadParsingAndDeliveryGatesWork() {
+        assertEquals(setOf("mushafku_app_stable"), PushManager.fcmAppTopics(UpdateChannel.STABLE))
+        assertEquals(setOf("mushafku_app_stable", "mushafku_app_ci"), PushManager.fcmAppTopics(UpdateChannel.CI))
+
+        val parsed = PushManager.parsePushPayloadMap(
+            mapOf(
+                "type" to "app_update",
+                "repo" to "tekocheng/mushafku",
+                "tag" to "v0.8.5-ci.1.abc1234",
+                "prerelease" to "true",
+                "title" to "Update Mushafku v0.8.5-ci.1.abc1234",
+                "body" to "Jalur CI tersedia.",
+            ),
+        )
+        assertNotNull(parsed)
+        assertEquals("app_update", parsed!!.type)
+        assertEquals("v0.8.5-ci.1.abc1234", parsed.tag)
+        assertTrue(parsed.prerelease)
+        assertNull(PushManager.parsePushPayloadMap(mapOf("type" to "")))
+        assertNull(PushManager.parsePushPayloadMap(mapOf("type" to "app_update")))
+
+        assertTrue(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.STABLE,
+                currentVersion = "0.8.4-ci.58.4ba0cae",
+                tag = "v0.8.4",
+                isPrerelease = false,
+                notifiedTag = null,
+                dismissedTag = null,
+            ),
+        )
+        assertFalse(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.STABLE,
+                currentVersion = "0.8.4-ci.58.4ba0cae",
+                tag = "v0.8.5-ci.1.abc1234",
+                isPrerelease = true,
+                notifiedTag = null,
+                dismissedTag = null,
+            ),
+        )
+        assertTrue(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.CI,
+                currentVersion = "0.8.4-ci.58.4ba0cae",
+                tag = "v0.8.5-ci.1.abc1234",
+                isPrerelease = true,
+                notifiedTag = null,
+                dismissedTag = null,
+            ),
+        )
+        assertFalse(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.CI,
+                currentVersion = "0.8.5-ci.1.abc1234",
+                tag = "v0.8.5-ci.1.abc1234",
+                isPrerelease = true,
+                notifiedTag = null,
+                dismissedTag = null,
+            ),
+        )
+        assertFalse(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = false,
+                channel = UpdateChannel.CI,
+                currentVersion = "0.8.4",
+                tag = "v0.8.5",
+                isPrerelease = false,
+                notifiedTag = null,
+                dismissedTag = null,
+            ),
+        )
+        assertFalse(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.CI,
+                currentVersion = "0.8.4",
+                tag = "v0.8.5",
+                isPrerelease = false,
+                notifiedTag = "v0.8.5",
+                dismissedTag = null,
+            ),
+        )
+        assertFalse(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.CI,
+                currentVersion = "0.8.4",
+                tag = "v0.8.5",
+                isPrerelease = false,
+                notifiedTag = null,
+                dismissedTag = "v0.8.5",
+            ),
+        )
+        assertFalse(
+            PushManager.shouldDeliverPush(
+                type = "app_update",
+                setupCompleted = true,
+                autoCheckUpdate = true,
+                channel = UpdateChannel.CI,
+                currentVersion = "0.8.4",
+                tag = "v0.8.5",
+                isPrerelease = false,
+                notifiedTag = null,
+                dismissedTag = null,
+                repo = "tekocheng/bootkit",
+            ),
+        )
     }
 }

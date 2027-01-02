@@ -132,6 +132,7 @@ fun SettingsScreen(
     testQuranDownloadProgress: Float?,
     updateChannel: UpdateChannel,
     autoCheckUpdate: Boolean,
+    fcmActive: Boolean = false,
     checkingUpdate: Boolean,
     updateStatus: String?,
     updateIsError: Boolean = false,
@@ -347,6 +348,7 @@ fun SettingsScreen(
                         SettingsSection.ABOUT -> AboutAndUpdateContent(
                             updateChannel = updateChannel,
                             autoCheckUpdate = autoCheckUpdate,
+                            fcmActive = fcmActive,
                             checkingUpdate = checkingUpdate,
                             updateStatus = updateStatus,
                             updateIsError = updateIsError,
@@ -784,6 +786,7 @@ private fun VoicesSettingsContent(
 private fun AboutAndUpdateContent(
     updateChannel: UpdateChannel,
     autoCheckUpdate: Boolean,
+    fcmActive: Boolean,
     checkingUpdate: Boolean,
     updateStatus: String?,
     updateIsError: Boolean,
@@ -924,7 +927,11 @@ private fun AboutAndUpdateContent(
         Column {
             DisplayToggleRow(
                 title = "Cek update otomatis",
-                subtitle = "Saat dibuka (jeda 15 mnt) dan tiap 6 jam di background.",
+                subtitle = if (autoCheckUpdate && fcmActive) {
+                    "Notif instan via Google FCM dan cadangan tiap 6 jam."
+                } else {
+                    "Saat dibuka (jeda 15 mnt) dan tiap 6 jam di background."
+                },
                 checked = autoCheckUpdate,
                 onCheckedChange = onAutoCheckUpdateChange,
             )

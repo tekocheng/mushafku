@@ -278,6 +278,7 @@ private fun MushafkuApp(
     val updateDownloadProgress by runtime.updateDownloadProgress.collectAsState()
     val updateError by runtime.updateError.collectAsState()
     val readyUpdateApk by runtime.readyUpdateApk.collectAsState()
+    val fcmActive by runtime.fcmActive.collectAsState()
     var playJob by remember { mutableStateOf<Job?>(null) }
     var gpsJob by remember { mutableStateOf<Job?>(null) }
     var setupCompleted by remember { mutableStateOf(store.setupCompleted) }
@@ -312,8 +313,9 @@ private fun MushafkuApp(
         runtime.consumeReadyUpdateApk()
     }
 
-    LaunchedEffect(setupCompleted, autoCheckUpdate) {
+    LaunchedEffect(setupCompleted, autoCheckUpdate, updateChannel) {
         UpdateCheckReceiver.schedule(context, setupCompleted && autoCheckUpdate)
+        runtime.syncPushRegistration()
     }
 
     var handledOpenUpdateTick by rememberSaveable { mutableIntStateOf(0) }
@@ -321,7 +323,9 @@ private fun MushafkuApp(
         if (openUpdateTick > handledOpenUpdateTick) {
             handledOpenUpdateTick = openUpdateTick
             UpdateCheckReceiver.cancelNotification(context)
-            if (latestFoundUpdate != null) {
+            val expectedTag = store.notifiedUpdateTag
+            val cached = latestFoundUpdate
+            if (cached != null && (expectedTag == null || cached.tagName == expectedTag)) {
                 runtime.showPendingUpdateDialog()
             } else {
                 runtime.checkForUpdates(BuildConfig.VERSION_NAME, latestUpdateChannel, manual = true)
@@ -476,6 +480,11 @@ private fun MushafkuApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && setupCompleted) {
                 runtime.maybeAutoCheckUpdate(BuildConfig.VERSION_NAME, latestUpdateChannel, autoCheckUpdate)
+                val needsPushRetry = (autoCheckUpdate && !runtime.fcmActive.value) ||
+                    (!autoCheckUpdate && store.subscribedFcmTopics.isNotEmpty())
+                if (needsPushRetry) {
+                    runtime.syncPushRegistration()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1185,6 +1194,7 @@ private fun MushafkuApp(
                                 testQuranDownloadProgress = downloadProgress["$selectedQariId:1"],
                                 updateChannel = updateChannel,
                                 autoCheckUpdate = autoCheckUpdate,
+                                fcmActive = fcmActive,
                                 checkingUpdate = checkingUpdate,
                                 updateStatus = updateStatus,
                                 updateIsError = updateIsError,
